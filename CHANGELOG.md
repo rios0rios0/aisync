@@ -22,6 +22,12 @@ Exceptions are acceptable depending on the circumstances (critical bug fixes tha
 
 ## [Unreleased]
 
+## [2.1.3] - 2026-12-02
+
+### Changed
+
+- changed the Go modules `charm.land/bubbletea/v2` from `v2.1.2` to `v2.2.0`, `github.com/charmbracelet/ultraviolet` from `v0.0.0-20261119151026-8ecbcf0e188c` to `v0.0.0-20261125122737-8ed499892fb4` and `github.com/charmbracelet/x/ansi` from `v0.11.10` to `v0.12.0`
+
 ## [2.1.2] - 2026-11-25
 
 ### Changed
