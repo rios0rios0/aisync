@@ -1,0 +1,3 @@
+kind: 'Changed'
+body: 'changed the Go modules `github.com/charmbracelet/ultraviolet` from `v0.0.0-20261125122737-8ed499892fb4` to `v0.0.0-20261204153200-39a299002c94` and `golang.org/x/crypto` from `v0.59.0` to `v0.60.0`'
+time: '2026-12-06T09:05:53.116377014Z'
