@@ -113,7 +113,7 @@ go test -run "TestHooksMerger_Merge" ./internal/infrastructure/services/
 the gate. They import the shared targets from
 [rios0rios0/pipelines](https://github.com/rios0rios0/pipelines), which load the correct
 configuration before invoking each tool — so **never invoke the tool binaries directly**
-(`golangci-lint`, `pytest`, `eslint`, `semgrep`, `trivy`, `hadolint`, `gitleaks`). A change
+(`golangci-lint`, `semgrep`, `trivy`, `hadolint`, `gitleaks`). A change
 that adds a direct binary invocation to a script or workflow, or that edits a tool
 configuration to make a finding disappear, is itself a finding.
 
@@ -190,22 +190,19 @@ See [Tests](https://github.com/rios0rios0/guide/wiki/Tests).
 ### Rules that hold for every test in this repository
 
 - **BDD blocks are mandatory.** Every test body carries `// given` / `// when` / `// then`
-  (`# given` / `# when` / `# then` in Python) delimiting preconditions, the action, and the
-  assertions. A test without them is a finding.
+  delimiting preconditions, the action, and the assertions. A test without them is a
+  finding.
 - **Descriptions follow the layer.** Commands: `"should call <listener> when …"`.
   Controllers: `"should respond <HTTP_STATUS> when …"`. Services and repositories:
   `"should … when …"`, with at least one success and one failure case per public method.
 - **Mock libraries are banned** — the category, not just the names: `testify/mock`,
-  `golang/mock`, `mockery`, `go-sqlmock`, `httpmock`, `gock`, Mockito, EasyMock, PowerMock,
-  `unittest.mock`, `pytest-mock`, `responses`, `requests-mock`, `jest.mock()` module mocking,
-  `sinon`, `nock`, `testdouble`. Doubles are hand-rolled: stubs return canned answers,
-  in-memory implementations hold state, and a spy that records calls is used only when
-  nothing observable exists. Reaching for a mock library almost always means a port is
-  missing — extract the interface the consumer needs instead.
-- **Driver-level and transport-level mocks are the worst case.** SQL and HTTP behaviour is
-  proven against the real thing: a real database with the real migrations for stores, a real
-  local test server for outbound clients. Those are not mocks; they are real implementations
-  under test control.
+  `golang/mock`, `mockery`, `go-sqlmock`, `httpmock`, `gock`. Doubles are hand-rolled:
+  stubs return canned answers, in-memory implementations hold state, and a spy that records
+  calls is used only when nothing observable exists. Reaching for a mock library almost
+  always means a port is missing — extract the interface the consumer needs instead.
+- **Transport-level mocks are the worst case.** HTTP behaviour is proven against a real
+  local test server (`net/http/httptest`) for outbound clients. That is not a mock; it is a
+  real implementation under test control.
 - **Builders construct test data.** Complex entities and DTOs come from builders, not from
   long literal structs repeated across files.
 - A test deleted, skipped, or weakened to make a change pass is a Critical finding.
@@ -262,8 +259,8 @@ See [Security](https://github.com/rios0rios0/guide/wiki/Security).
 - **Suppressions must be justified.** Entries in `.gitleaksignore`, `.trivyignore`,
   `.semgrepignore`, or `.codeql-false-positives` need a fingerprint, a dated comment, and a
   reason. A suppression added to silence a real finding is a Critical.
-- Validate and sanitise every external input; use parameterised queries; apply least
-  privilege; keep secrets out of logs.
+- Validate and sanitise every external input; apply least privilege; keep secrets out of
+  logs.
 - Dependency manifest changes are reviewed for new transitive vulnerabilities. When a fix
   exists, bump the version rather than suppressing the finding.
 

@@ -21,8 +21,13 @@ func NewAgeEncryptionService() *AgeEncryptionService {
 
 // GenerateKey creates a new age X25519 key pair, writes the identity to outputPath,
 // and returns the public key (recipient) string.
+//
+// age v1.4.0 deprecates X25519 in favour of post-quantum hybrid keys, but X25519 is kept
+// on purpose: age refuses to encrypt to a mix of post-quantum and classic recipients, so
+// one device holding a hybrid key would lock every existing X25519 device out of the
+// encrypted files. Moving to hybrid keys needs every device to re-key at the same time.
 func (s *AgeEncryptionService) GenerateKey(outputPath string) (string, error) {
-	identity, err := age.GenerateX25519Identity()
+	identity, err := age.GenerateX25519Identity() //nolint:staticcheck // X25519 kept for existing keys, see above
 	if err != nil {
 		return "", fmt.Errorf("failed to generate age identity: %w", err)
 	}
@@ -128,7 +133,7 @@ func (s *AgeEncryptionService) Encrypt(plaintext []byte, recipients []string) ([
 
 	parsedRecipients := make([]age.Recipient, 0, len(recipients))
 	for _, r := range recipients {
-		recipient, err := age.ParseX25519Recipient(r)
+		recipient, err := age.ParseX25519Recipient(r) //nolint:staticcheck // X25519 kept, see GenerateKey
 		if err != nil {
 			return nil, fmt.Errorf("failed to parse recipient '%s': %w", r, err)
 		}
