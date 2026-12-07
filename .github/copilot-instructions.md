@@ -32,6 +32,9 @@ make sast           # CodeQL, Semgrep, Trivy, Hadolint, Gitleaks
 imports shared targets from the [`pipelines`](https://github.com/rios0rios0/pipelines)
 repo that load the correct configuration before invoking each tool. Calling
 binaries directly bypasses that configuration and produces false positives.
+`lint`, `test`, and `sast` come from the pipelines checkout at `SCRIPTS_DIR`
+(default `~/Development/github.com/rios0rios0/pipelines`); the Makefile
+`-include`s it, so those targets do not exist without that checkout.
 
 Running a single test during development is the only exception:
 

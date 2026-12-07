@@ -48,7 +48,7 @@ aisync/
 │       ├── controllers/  # CLI (cobra)
 │       ├── repositories/ # Config, git, manifest, state, journal
 │       └── services/     # Encryption, diff, watch, merge, scanning
-└── test/                 # Test builders and doubles
+└── test/doubles/         # Hand-written test stubs
 ```
 
 Dependencies always point inward: infrastructure depends on domain, never the reverse.

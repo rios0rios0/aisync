@@ -1,0 +1,3 @@
+kind: 'Changed'
+body: 'refreshed `.github/copilot-instructions.md`, `.github/skills/code-review/SKILL.md` and `CONTRIBUTING.md` to note that the `lint`, `test` and `sast` targets need the pipelines checkout, drop review rules for languages and databases this Go-only repository does not use, and describe `test/` as holding only test doubles'
+time: '2026-12-07T07:27:52.836749665Z'
