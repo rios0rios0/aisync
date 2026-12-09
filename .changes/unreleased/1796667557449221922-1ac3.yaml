@@ -1,3 +1,0 @@
-kind: 'Fixed'
-body: 'fixed the `golangci-lint` failure caused by `filippo.io/age` `v1.4.0` deprecating X25519 keys: aisync keeps X25519 on purpose and says why in the code, because `age` refuses to encrypt to a mix of post-quantum and classic recipients, so a device with a post-quantum key would lock every existing device out of the encrypted files'
-time: '2026-12-07T18:19:17.449167729Z'
