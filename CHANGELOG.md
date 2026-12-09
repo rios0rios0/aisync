@@ -22,6 +22,19 @@ Exceptions are acceptable depending on the circumstances (critical bug fixes tha
 
 ## [Unreleased]
 
+## [2.1.4] - 2026-12-09
+
+### Changed
+
+- changed the Go modules `filippo.io/age` from `v1.3.2` to `v1.4.0`, `github.com/go-git/go-git/v5` from `v5.19.3` to `v5.19.4` and `github.com/pjbgf/sha1cd` from `v0.7.0` to `v0.8.0`
+- changed the Go modules `github.com/charmbracelet/ultraviolet` from `v0.0.0-20261125122737-8ed499892fb4` to `v0.0.0-20261204153200-39a299002c94` and `golang.org/x/crypto` from `v0.59.0` to `v0.60.0`
+- refreshed `.github/copilot-instructions.md`, `.github/skills/code-review/SKILL.md` and `CONTRIBUTING.md` to note that the `lint`, `test` and `sast` targets need the pipelines checkout, drop review rules for languages and databases this Go-only repository does not use, and describe `test/` as holding only test doubles
+- updated the shared ignore rules of `rios0rios0/pipelines` in `.gitignore`
+
+### Fixed
+
+- fixed the `golangci-lint` failure caused by `filippo.io/age` `v1.4.0` deprecating X25519 keys: aisync keeps X25519 on purpose and says why in the code, because `age` refuses to encrypt to a mix of post-quantum and classic recipients, so a device with a post-quantum key would lock every existing device out of the encrypted files
+
 ## [2.1.3] - 2026-12-02
 
 ### Changed
