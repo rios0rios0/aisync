@@ -12,7 +12,8 @@ import (
 )
 
 // opPrivateKeyField is the canonical label of the field that stores the
-// AGE-SECRET-KEY-1... value on the 1Password item. The label is fixed
+// age identity (AGE-SECRET-KEY-1..., or AGE-SECRET-KEY-PQ-1... for a
+// post-quantum key) on the 1Password item. The label is fixed
 // (rather than configurable) by design: aisync defines a small contract
 // the user provisions once, and freezing the field name keeps the lookup
 // path the same on every device.

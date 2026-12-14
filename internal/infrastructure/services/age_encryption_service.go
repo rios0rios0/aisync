@@ -7,9 +7,14 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"filippo.io/age"
 )
+
+// hybridRecipientPrefix starts every post-quantum hybrid recipient (ML-KEM-768 + X25519); any
+// other "age1" recipient is a classic X25519 one.
+const hybridRecipientPrefix = "age1pq1"
 
 // AgeEncryptionService implements EncryptionService using the age encryption library.
 type AgeEncryptionService struct{}
@@ -26,6 +31,8 @@ func NewAgeEncryptionService() *AgeEncryptionService {
 // on purpose: age refuses to encrypt to a mix of post-quantum and classic recipients, so
 // one device holding a hybrid key would lock every existing X25519 device out of the
 // encrypted files. Moving to hybrid keys needs every device to re-key at the same time.
+// Every other method takes either kind, so a hybrid identity made elsewhere, such as by
+// age-keygen, can already be imported, exported, encrypted to and decrypted with.
 func (s *AgeEncryptionService) GenerateKey(outputPath string) (string, error) {
 	identity, err := age.GenerateX25519Identity() //nolint:staticcheck // X25519 kept for existing keys, see above
 	if err != nil {
@@ -102,7 +109,8 @@ func (s *AgeEncryptionService) writeIdentity(data []byte, destPath, source strin
 }
 
 // ExportPublicKey reads an age identity file and returns the corresponding
-// public key (recipient) string.
+// public key (recipient) string, of either kind: "age1pq1..." for a post-quantum
+// hybrid identity, "age1..." for a classic X25519 one.
 func (s *AgeEncryptionService) ExportPublicKey(identityPath string) (string, error) {
 	data, err := os.ReadFile(identityPath)
 	if err != nil {
@@ -117,15 +125,19 @@ func (s *AgeEncryptionService) ExportPublicKey(identityPath string) (string, err
 		return "", fmt.Errorf("no valid age identities found in %s", identityPath)
 	}
 
-	x25519Identity, ok := identities[0].(*age.X25519Identity)
-	if !ok {
-		return "", fmt.Errorf("identity in %s is not an X25519 identity", identityPath)
+	switch identity := identities[0].(type) {
+	case *age.HybridIdentity:
+		return identity.Recipient().String(), nil
+	case *age.X25519Identity:
+		return identity.Recipient().String(), nil
+	default:
+		return "", fmt.Errorf("identity in %s is neither a post-quantum nor an X25519 identity", identityPath)
 	}
-
-	return x25519Identity.Recipient().String(), nil
 }
 
-// Encrypt encrypts plaintext bytes for the given age recipients.
+// Encrypt encrypts plaintext bytes for the given age recipients, each either a
+// post-quantum hybrid one or a classic X25519 one. age refuses a mix of the two
+// kinds, so the recipients of one call must all share a kind.
 func (s *AgeEncryptionService) Encrypt(plaintext []byte, recipients []string) ([]byte, error) {
 	if len(recipients) == 0 {
 		return nil, errors.New("at least one recipient is required for encryption")
@@ -133,7 +145,7 @@ func (s *AgeEncryptionService) Encrypt(plaintext []byte, recipients []string) ([
 
 	parsedRecipients := make([]age.Recipient, 0, len(recipients))
 	for _, r := range recipients {
-		recipient, err := age.ParseX25519Recipient(r) //nolint:staticcheck // X25519 kept, see GenerateKey
+		recipient, err := parseRecipient(r)
 		if err != nil {
 			return nil, fmt.Errorf("failed to parse recipient '%s': %w", r, err)
 		}
@@ -183,4 +195,25 @@ func (s *AgeEncryptionService) Decrypt(ciphertext []byte, identityPath string) (
 	}
 
 	return decrypted, nil
+}
+
+// parseRecipient parses a recipient of either kind: a post-quantum hybrid one, which
+// age-keygen makes by default since age v1.4.0, or a classic X25519 one, kept for the
+// keys made before.
+func parseRecipient(s string) (age.Recipient, error) {
+	if strings.HasPrefix(s, hybridRecipientPrefix) {
+		recipient, err := age.ParseHybridRecipient(s)
+		if err != nil {
+			return nil, err
+		}
+
+		return recipient, nil
+	}
+
+	recipient, err := age.ParseX25519Recipient(s) //nolint:staticcheck // X25519 kept for existing keys, see GenerateKey
+	if err != nil {
+		return nil, err
+	}
+
+	return recipient, nil
 }

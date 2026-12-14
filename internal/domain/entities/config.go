@@ -104,8 +104,9 @@ type EncryptionConfig struct {
 // `aisync key import-from-op` to fetch the age identity from a
 // 1Password item without requiring a manual file copy.
 //
-// The item is expected to expose the AGE-SECRET-KEY-1... value in a
-// field labelled "private key". Item lookup is by name within the
+// The item is expected to expose the age identity (AGE-SECRET-KEY-1...,
+// or AGE-SECRET-KEY-PQ-1... for a post-quantum key) in a field labelled
+// "private key". Item lookup is by name within the
 // configured vault; when Item is empty it defaults to "aisync.age".
 type OpConfig struct {
 	Enabled bool   `yaml:"enabled"`

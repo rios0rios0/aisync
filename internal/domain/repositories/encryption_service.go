@@ -17,10 +17,11 @@ type EncryptionService interface {
 	ImportKeyContent(content []byte, destPath string) error
 
 	// ExportPublicKey reads an age identity file and returns the corresponding
-	// public key (recipient) string.
+	// public key (recipient) string, of either kind: post-quantum or X25519.
 	ExportPublicKey(identityPath string) (string, error)
 
-	// Encrypt encrypts plaintext bytes for the given age recipients.
+	// Encrypt encrypts plaintext bytes for the given age recipients, which must
+	// all be post-quantum or all be X25519: age refuses a mix of the two.
 	Encrypt(plaintext []byte, recipients []string) ([]byte, error)
 
 	// Decrypt decrypts ciphertext bytes using the identity at the given path.

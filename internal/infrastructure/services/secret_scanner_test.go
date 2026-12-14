@@ -131,6 +131,24 @@ func TestRegexSecretScanner_Scan_ShouldDetectAgeSecretKey(t *testing.T) {
 	assert.Equal(t, "age Private Key", findings[0].Description)
 }
 
+func TestRegexSecretScanner_Scan_ShouldDetectPostQuantumAgeSecretKey(t *testing.T) {
+	t.Parallel()
+
+	// given
+	ageKey := "AGE-SECRET-KEY-PQ-" + generateRepeatedString("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789", 59)
+	files := map[string][]byte{
+		"identity.txt": []byte(ageKey),
+	}
+	scanner := services.NewRegexSecretScanner()
+
+	// when
+	findings := scanner.Scan(files)
+
+	// then
+	require.Len(t, findings, 1)
+	assert.Equal(t, "age Private Key", findings[0].Description)
+}
+
 func TestRegexSecretScanner_Scan_ShouldDetectJWTToken(t *testing.T) {
 	t.Parallel()
 

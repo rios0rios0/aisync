@@ -6,7 +6,8 @@ package repositories
 // adapter (op-connect, REST API, biometric vault, etc.) can satisfy it
 // without exposing unrelated 1Password operations to the domain layer.
 type OpSecretRepository interface {
-	// GetIdentity returns the AGE-SECRET-KEY-1... value stored in the
+	// GetIdentity returns the age identity (AGE-SECRET-KEY-1..., or
+	// AGE-SECRET-KEY-PQ-1... for a post-quantum key) stored in the
 	// "private key" field of the named item, looked up inside the
 	// given vault. The vault may be empty, in which case the
 	// adapter searches all readable vaults for the active 1Password

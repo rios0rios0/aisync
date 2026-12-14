@@ -131,8 +131,9 @@ sessions. Files are gzip+age encrypted under HMAC names, publishes use
 The `aisync key` group (`internal/domain/commands/key.go`) manages the age
 identity — `generate`, `import`, `export`, `add-recipient`, and
 `import-from-op`. `import-from-op` shells out to the official 1Password `op`
-CLI to pull the `AGE-SECRET-KEY-1...` value from an item (field `private
-key`) into `encryption.identity` and appends the public key to
+CLI to pull the age identity (`AGE-SECRET-KEY-1...`, or
+`AGE-SECRET-KEY-PQ-1...` for a post-quantum key) from an item (field
+`private key`) into `encryption.identity` and appends the public key to
 `encryption.recipients`. Keep it strictly opt-in: it must error unless
 `encryption.op.enabled: true`. `op` owns the auth model — never prompt for or
 handle the 1Password master password in aisync code. The `op` invocation

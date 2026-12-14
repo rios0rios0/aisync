@@ -24,7 +24,7 @@ var patterns = []secretPattern{ //nolint:gochecknoglobals // compiled regex patt
 	{regexp.MustCompile(`sk-[A-Za-z0-9]{48,}`), "OpenAI API Key"},
 	{regexp.MustCompile(`AIza[0-9A-Za-z_-]{35}`), "Google API Key"},
 	{regexp.MustCompile(`-----BEGIN (RSA |EC |DSA |OPENSSH )?PRIVATE KEY-----`), "Private Key"},
-	{regexp.MustCompile(`AGE-SECRET-KEY-[A-Z0-9]{59}`), "age Private Key"},
+	{regexp.MustCompile(`AGE-SECRET-KEY-(PQ-)?[A-Z0-9]{59}`), "age Private Key"}, // classic or post-quantum
 	{regexp.MustCompile(`eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}`), "JWT Token"},
 	{regexp.MustCompile(`(?i)(password|passwd|pwd)\s*[=:]\s*['"][^'"]{8,}['"]`), "Hardcoded Password"},
 	{regexp.MustCompile(`(?i)connection_?string\s*[=:]\s*['"][^'"]+['"]`), "Connection String"},

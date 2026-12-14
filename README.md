@@ -179,6 +179,8 @@ aisync key import <path>     # Import existing key
 aisync key import-from-op    # Import existing key from a 1Password item via the op CLI
 ```
 
+`aisync key generate` makes a classic X25519 key, on purpose: age refuses to encrypt one file to both kinds of key, so a post-quantum key on one device would lock out every X25519 one. Every other path also takes post-quantum hybrid keys (`age1pq1...` recipients, `AGE-SECRET-KEY-PQ-1...` identities), which `age-keygen` makes by default since age v1.4.0: import one, list its recipient, and aisync encrypts to it. Keep `encryption.recipients` to one kind.
+
 To use `import-from-op`, add an `encryption.op` block to `config.yaml`:
 
 ```yaml
@@ -191,7 +193,7 @@ encryption:
     item: 'aisync.age'   # optional; defaults to "aisync.age"
 ```
 
-The 1Password item must expose the `AGE-SECRET-KEY-1...` value in a field labelled `private key`. Authentication (biometric, SSH agent, or service-account token) is delegated entirely to `op` — aisync never sees the master password.
+The 1Password item must expose the age identity (`AGE-SECRET-KEY-1...`, or `AGE-SECRET-KEY-PQ-1...` for a post-quantum key) in a field labelled `private key`. Authentication (biometric, SSH agent, or service-account token) is delegated entirely to `op` — aisync never sees the master password.
 
 ### Diagnostics
 
