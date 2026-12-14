@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"filippo.io/age"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -290,4 +291,85 @@ func TestAgeEncryptionService_Encrypt_ShouldSucceedWithMultipleRecipients(t *tes
 	dec2, err := svc.Decrypt(ciphertext, id2Path)
 	require.NoError(t, err)
 	assert.Equal(t, plaintext, dec2)
+}
+
+func TestAgeEncryptionService_EncryptDecrypt_ShouldRoundtripWithPostQuantumKey(t *testing.T) {
+	t.Parallel()
+
+	// given
+	identityPath, identity := writeHybridIdentity(t)
+	svc := services.NewAgeEncryptionService()
+	plaintext := []byte("secret message for a post-quantum key")
+
+	// when
+	ciphertext, encErr := svc.Encrypt(plaintext, []string{identity.Recipient().String()})
+	require.NoError(t, encErr)
+
+	decrypted, decErr := svc.Decrypt(ciphertext, identityPath)
+
+	// then
+	require.NoError(t, decErr)
+	assert.Equal(t, plaintext, decrypted)
+}
+
+func TestAgeEncryptionService_ExportPublicKey_ShouldReturnPostQuantumKey(t *testing.T) {
+	t.Parallel()
+
+	// given
+	identityPath, identity := writeHybridIdentity(t)
+	svc := services.NewAgeEncryptionService()
+
+	// when
+	publicKey, err := svc.ExportPublicKey(identityPath)
+
+	// then
+	require.NoError(t, err)
+	assert.Equal(t, identity.Recipient().String(), publicKey)
+	assert.True(t, strings.HasPrefix(publicKey, "age1pq1"), "a post-quantum public key should start with 'age1pq1'")
+}
+
+func TestAgeEncryptionService_Encrypt_ShouldFailWhenMixingPostQuantumAndClassicRecipients(t *testing.T) {
+	t.Parallel()
+
+	// given
+	_, identity := writeHybridIdentity(t)
+	svc := services.NewAgeEncryptionService()
+	classicKey, err := svc.GenerateKey(filepath.Join(t.TempDir(), "identity.txt"))
+	require.NoError(t, err)
+
+	// when
+	_, encErr := svc.Encrypt([]byte("data"), []string{identity.Recipient().String(), classicKey})
+
+	// then
+	require.Error(t, encErr)
+	assert.Contains(t, encErr.Error(), "post-quantum")
+}
+
+func TestAgeEncryptionService_Encrypt_ShouldFailWithInvalidPostQuantumRecipient(t *testing.T) {
+	t.Parallel()
+
+	// given
+	svc := services.NewAgeEncryptionService()
+
+	// when
+	_, err := svc.Encrypt([]byte("data"), []string{"age1pq1notavalidrecipient"})
+
+	// then
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "failed to parse recipient")
+}
+
+// writeHybridIdentity writes a new post-quantum hybrid identity to a temporary file, laid
+// out as age-keygen writes one, and returns the file's path and the identity.
+func writeHybridIdentity(t *testing.T) (string, *age.HybridIdentity) {
+	t.Helper()
+
+	identity, err := age.GenerateHybridIdentity()
+	require.NoError(t, err)
+
+	identityPath := filepath.Join(t.TempDir(), "identity.txt")
+	content := "# public key: " + identity.Recipient().String() + "\n" + identity.String() + "\n"
+	require.NoError(t, os.WriteFile(identityPath, []byte(content), 0600))
+
+	return identityPath, identity
 }
