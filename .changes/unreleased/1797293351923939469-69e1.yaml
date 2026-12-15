@@ -1,0 +1,3 @@
+kind: 'Fixed'
+body: 'fixed `aisync push` and `aisync sync` killing themselves with `SIGSYS` on Android (Termux) when encrypting a plaintext copy that matches `.aisyncencrypt`: the ciphertext''s permission bits were set with `os.Root.Chmod`, which calls `fchmodat2`, a syscall Android''s seccomp policy forbids, and are now set through the open file'
+time: '2026-12-15T00:09:11.92382874Z'
