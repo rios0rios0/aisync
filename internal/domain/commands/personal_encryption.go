@@ -90,12 +90,29 @@ func (s *PersonalSyncer) encryptRepoFile(root *os.Root, name string, recipients 
 	if info.Mode().Perm()&ownerExecuteBit != 0 {
 		mode = privateExecutableMode
 	}
-	target := name + ageSuffix
-	if err = root.WriteFile(target, ciphertext, mode); err != nil {
-		return err
-	}
-	if err = root.Chmod(target, mode); err != nil {
+	if err = writeRootFile(root, name+ageSuffix, ciphertext, mode); err != nil {
 		return err
 	}
 	return root.Remove(name)
+}
+
+// writeRootFile writes data to name under root with the permission bits of
+// mode, also when the file already exists, where opening it leaves its old
+// bits. The mode is set through the open file (fchmod), never by path:
+// [os.Root.Chmod] calls fchmodat2, a syscall Android's seccomp policy answers
+// with SIGSYS, which kills the process.
+func writeRootFile(root *os.Root, name string, data []byte, mode os.FileMode) error {
+	file, err := root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, mode)
+	if err != nil {
+		return err
+	}
+	if err = file.Chmod(mode); err != nil {
+		_ = file.Close()
+		return err
+	}
+	if _, err = file.Write(data); err != nil {
+		_ = file.Close()
+		return err
+	}
+	return file.Close()
 }

@@ -823,6 +823,29 @@ func TestPersonalSyncer_EncryptStoredPlaintext(t *testing.T) {
 		assert.True(t, gitkeepLeft)
 	})
 
+	t.Run("should make a ciphertext copy already in the repo private when it replaces it", func(t *testing.T) {
+		t.Parallel()
+		// given
+		f := newSyncFixture(t)
+		writeFile(t, filepath.Join(f.repoPath, ".aisyncencrypt"), encryptAll)
+		f.writeRepo("rules/go.md", "rule")
+		stale := filepath.Join(f.repoPath, "personal", "claude", "rules", "go.md.age")
+		writeFile(t, stale, "older ciphertext")
+		require.NoError(t, os.Chmod(stale, 0o644))
+
+		// when
+		encrypted := f.syncer().EncryptStoredPlaintext(f.config, f.repoPath, false)
+
+		// then
+		assert.Equal(t, 1, encrypted)
+		stored, ok := f.readRepo("rules/go.md.age")
+		require.True(t, ok)
+		assert.Equal(t, "ciphertext", stored)
+		info, statErr := os.Stat(stale)
+		require.NoError(t, statErr)
+		assert.Equal(t, os.FileMode(0o600), info.Mode().Perm())
+	})
+
 	t.Run("should only count the files in a dry run", func(t *testing.T) {
 		t.Parallel()
 		// given
