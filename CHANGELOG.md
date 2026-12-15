@@ -22,6 +22,28 @@ Exceptions are acceptable depending on the circumstances (critical bug fixes tha
 
 ## [Unreleased]
 
+## [2.2.0] - 2026-12-15
+
+### Added
+
+- added `aisync key rekey`, which moves the sync repo to a new age key: it re-encrypts the personal files, bundles, forbidden-terms list and conversations to the new recipients, renames bundles and conversations for the new key, updates `encryption.recipients`, pushes both branches, and switches the device to the new identity, keeping the old one as `<file>.old-<UTC time>`; a run that stops midway is finished by the next one
+- added support for post-quantum age keys, which `age-keygen` makes by default since age `v1.4.0`: encryption takes `age1pq1` recipients, and `aisync key export` prints the recipient of a post-quantum identity, so such a key works once imported; `aisync key generate` still makes a classic X25519 key, because age cannot encrypt one file to both kinds
+
+### Changed
+
+- changed the Go modules `charm.land/bubbletea/v2` from `v2.2.0` to `v2.3.0`, `github.com/mattn/go-runewidth` from `v0.0.31` to `v0.0.33`, `github.com/rios0rios0/cliforge` from `v0.5.4` to `v0.5.5`, `golang.org/x/crypto` from `v0.60.0` to `v0.61.0` and `golang.org/x/net` from `v0.63.0` to `v0.65.0`
+- changed the Go modules `golang.org/x/sys` from `v0.50.0` to `v0.51.0`, `golang.org/x/term` from `v0.48.0` to `v0.49.0` and `golang.org/x/text` from `v0.44.0` to `v0.45.0`
+- changed the Go version from `1.27.4` to `1.27.5`
+
+### Fixed
+
+- fixed `aisync push` and `aisync sync` killing themselves with `SIGSYS` on Android (Termux) when encrypting a plaintext copy that matches `.aisyncencrypt`: the ciphertext's permission bits were set with `os.Root.Chmod`, which calls `fchmodat2`, a syscall Android's seccomp policy forbids, and are now set through the open file
+- fixed the pull offering to delete a project whose bundle it could not read, or that arrived under another name after a re-key, as if another device had removed it
+
+### Security
+
+- fixed the push's secret scanner missing post-quantum age private keys (`AGE-SECRET-KEY-PQ-1...`), whose hyphen fell outside its pattern, so such a key could be pushed in plaintext
+
 ## [2.1.4] - 2026-12-09
 
 ### Changed
