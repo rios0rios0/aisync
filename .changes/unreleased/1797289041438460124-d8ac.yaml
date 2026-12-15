@@ -1,3 +1,0 @@
-kind: 'Added'
-body: 'added support for post-quantum age keys, which `age-keygen` makes by default since age `v1.4.0`: encryption takes `age1pq1` recipients, and `aisync key export` prints the recipient of a post-quantum identity, so such a key works once imported; `aisync key generate` still makes a classic X25519 key, because age cannot encrypt one file to both kinds'
-time: '2026-12-14T22:57:21.438371478Z'
