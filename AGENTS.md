@@ -151,6 +151,8 @@ The `aisync key` command group (`commands/key.go`) manages the age identity: `ge
 
 `aisync key generate` makes a classic X25519 key, on purpose: age refuses to encrypt one file to both kinds of key, so a post-quantum key on one device would lock out every X25519 one. Every other path also takes post-quantum hybrid keys (`age1pq1...` recipients, `AGE-SECRET-KEY-PQ-1...` identities), which `age-keygen` makes by default since age v1.4.0: import one, list its recipient, and aisync encrypts to it. Keep `encryption.recipients` to one kind. The push's secret scanner catches a private key of either kind.
 
+`aisync key rekey --new-key <file>` (`commands/key_rekey.go`) moves the sync repo to another key: every `.age` file of the clone outside `.git` and `.aisync` (personal files, bundles, `.aisync-forbidden.age`) is decrypted and encrypted to the new recipients, bundles are renamed to the `HashName` the new identity gives them, `encryption.recipients` swaps the old key's recipient for the new one's (or takes `--recipient` whole, refusing a mix of post-quantum and classic recipients), the commit carries the `Aisync-Change: encryption-only` trailer, `GitTranscriptService.Rekey` republishes the transcripts branch with every blob re-encrypted and renamed under the new name key, and the identity file is replaced last, the old one kept as `<file>.old-<UTC time>`. It plans before it writes (a file neither key opens stops it), writes through staged files renamed into place, accepts in a dirty clone only the changes a re-key to the same key makes, and pushes even with nothing to commit, so a second run finishes any step that failed. Local state needs no migration: manifests and the transcript base hold plaintext checksums, and the pull treats a bundle restored under another name as present (`bundleRestoreKey` in `pull_bundles.go`), and keeps the cached entries of a target whose bundles it could not apply, instead of offering to delete those projects.
+
 ## Testing Conventions
 
 - No build tag on unit test files, so `go test ./...`, the IDE and the linter all see them; reserve `//go:build integration` for a test that needs real infrastructure
@@ -158,7 +160,7 @@ The `aisync key` command group (`commands/key.go`) manages the age identity: `ge
 - Test names: `TestTypeName_MethodName_DescriptiveBehavior` (e.g., `TestHooksMerger_Merge_ConcatenatesArrays`)
 - External test packages (e.g., `package commands_test`) — tests only access exported API
 - `testify/assert` for assertions, `testify/require` for fatal preconditions
-- Manual stubs in `test/doubles/mocks.go` — no mocking framework. Each stub captures call counts and arguments
+- Manual stubs in `test/doubles/mocks.go` — no mocking framework. Each stub captures call counts and arguments. In-memory doubles beside them stand in for age (`FakeAgeService`, `FakeBundleService`: a ciphertext names its recipients) and for a clone's work tree (`WorkTreeGitRepository`: `IsClean` and `ChangedFiles` compare the files with the last commit)
 - Unit tests call `t.Parallel()` at the top of the test and in every `t.Run()` subtest; `paralleltest` and `tparallel` fail CI otherwise. A test that calls `t.Setenv` cannot be parallel, so such sub-tests live in their own sequential function (e.g. `TestInitCommand_Execute_WithHomeDirectory`)
 - Git-backed tests create repositories with `initTempRepo`, which turns off commit signing and global hooks so the tests never depend on the developer's git setup
 

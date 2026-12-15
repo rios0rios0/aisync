@@ -177,6 +177,7 @@ aisync key export            # Print public key
 aisync key add-recipient <pubkey>  # Multi-device decryption
 aisync key import <path>     # Import existing key
 aisync key import-from-op    # Import existing key from a 1Password item via the op CLI
+aisync key rekey --new-key <file>  # Re-encrypt the repo to a new key and switch this device to it
 ```
 
 `aisync key generate` makes a classic X25519 key, on purpose: age refuses to encrypt one file to both kinds of key, so a post-quantum key on one device would lock out every X25519 one. Every other path also takes post-quantum hybrid keys (`age1pq1...` recipients, `AGE-SECRET-KEY-PQ-1...` identities), which `age-keygen` makes by default since age v1.4.0: import one, list its recipient, and aisync encrypts to it. Keep `encryption.recipients` to one kind.
@@ -194,6 +195,19 @@ encryption:
 ```
 
 The 1Password item must expose the age identity (`AGE-SECRET-KEY-1...`, or `AGE-SECRET-KEY-PQ-1...` for a post-quantum key) in a field labelled `private key`. Authentication (biometric, SSH agent, or service-account token) is delegated entirely to `op` — aisync never sees the master password.
+
+#### Moving to a new key
+
+`aisync key rekey --new-key <file>` moves the whole sync repo from the key in `encryption.identity` (or the one `--old-key <file>` names) to another one:
+
+- every encrypted file is decrypted and encrypted to the new recipients: the personal files, the bundles, the forbidden-terms list and the conversations on the transcripts branch; bundles and conversations get the names the new key gives them, since their names are derived from the key;
+- `encryption.recipients` lists the new key's recipient instead of the old one's, or exactly the recipients given with `--recipient` (repeatable; the new key's is always among them);
+- the change is committed as encryption-only and pushed, and the transcripts branch is published again;
+- this device's identity file is replaced by the new key, and the old one is kept beside it as `<file>.old-<UTC time>`.
+
+Nothing is written until every encrypted file opens with one of the two keys, and the clone must have no uncommitted changes other than those of an earlier re-key to the same key: a run that stops midway leaves the repo in a state the next run finishes. It pulls first, and `--dry-run` reports what it would change. age refuses to encrypt one file to both post-quantum and classic keys, so moving to a post-quantum key while another device's classic recipient is configured fails: pass every device's new recipient with `--recipient`.
+
+Every other device needs the new key in its identity file (or in the 1Password item `import-from-op` reads) and an aisync release that has `key rekey`, whose pull knows a bundle stored under its new name, before it syncs again. Until then its pulls leave every file they cannot decrypt alone, and it must not push or sync: it would store its bundles under the names the old key gives them, beside the re-encrypted ones. Git keeps every earlier ciphertext in the repo's history, which the old key still opens: rotate whatever the old key must no longer reach.
 
 ### Diagnostics
 

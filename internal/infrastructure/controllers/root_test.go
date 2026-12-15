@@ -1,15 +1,18 @@
 package controllers_test
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"runtime"
 	"testing"
 
+	"github.com/spf13/cobra"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/rios0rios0/aisync/internal/infrastructure/controllers"
+	"github.com/rios0rios0/aisync/internal/infrastructure/services"
 )
 
 func TestConfigWantsSystemGit(t *testing.T) {
@@ -96,5 +99,68 @@ func TestDefaultExcludePath(t *testing.T) {
 		// then
 		assert.Equal(t, filepath.Join(home, ".config", "aisync", "exclude"), got)
 		assert.Equal(t, filepath.Dir(controllers.DefaultRepoPath()), filepath.Dir(got))
+	})
+}
+
+func TestKeyRekeyCommand(t *testing.T) {
+	t.Parallel()
+
+	t.Run("should offer rekey in the key group with its flags", func(t *testing.T) {
+		t.Parallel()
+		// given
+		root, _ := controllers.NewRootCommand("test")
+
+		// when
+		rekey, _, err := root.Find([]string{"key", "rekey"})
+
+		// then
+		require.NoError(t, err)
+		require.Equal(t, "rekey", rekey.Name())
+		for _, name := range []string{"new-key", "old-key", "recipient", "dry-run"} {
+			assert.NotNil(t, rekey.Flags().Lookup(name), "flag --%s", name)
+		}
+		assert.Equal(t, []string{"true"},
+			rekey.Flags().Lookup("new-key").Annotations[cobra.BashCompOneRequiredFlag])
+	})
+
+	t.Run("should refuse to run when no new key is named", func(t *testing.T) {
+		t.Parallel()
+		// given
+		root, _ := controllers.NewRootCommand("test")
+		root.SetArgs([]string{"key", "rekey", "--repo", t.TempDir()})
+		root.SetOut(&bytes.Buffer{})
+		root.SetErr(&bytes.Buffer{})
+
+		// when
+		err := root.Execute()
+
+		// then
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "new-key")
+	})
+
+	t.Run("should report nothing to do when the new key is the one the sync repo uses", func(t *testing.T) {
+		t.Parallel()
+		// given
+		repoPath := t.TempDir()
+		identity := filepath.Join(t.TempDir(), "key.txt")
+		recipient, err := services.NewAgeEncryptionService().GenerateKey(identity)
+		require.NoError(t, err)
+		require.NoError(t, os.WriteFile(
+			filepath.Join(repoPath, "config.yaml"),
+			[]byte("encryption:\n  identity: "+identity+"\n  recipients:\n    - "+recipient+"\n"),
+			0o600,
+		))
+		root, _ := controllers.NewRootCommand("test")
+		var out bytes.Buffer
+		root.SetOut(&out)
+		root.SetArgs([]string{"key", "rekey", "--repo", repoPath, "--new-key", identity})
+
+		// when
+		err = root.Execute()
+
+		// then
+		require.NoError(t, err)
+		assert.Contains(t, out.String(), "nothing to do")
 	})
 }

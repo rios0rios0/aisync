@@ -129,8 +129,8 @@ sessions. Files are gzip+age encrypted under HMAC names, publishes use
 ### Age Identity Provisioning
 
 The `aisync key` group (`internal/domain/commands/key.go`) manages the age
-identity — `generate`, `import`, `export`, `add-recipient`, and
-`import-from-op`. `import-from-op` shells out to the official 1Password `op`
+identity — `generate`, `import`, `export`, `add-recipient`,
+`import-from-op`, and `rekey` (`internal/domain/commands/key_rekey.go`). `import-from-op` shells out to the official 1Password `op`
 CLI to pull the age identity (`AGE-SECRET-KEY-1...`, or
 `AGE-SECRET-KEY-PQ-1...` for a post-quantum key) from an item (field
 `private key`) into `encryption.identity` and appends the public key to
@@ -140,6 +140,18 @@ handle the 1Password master password in aisync code. The `op` invocation
 lives behind the `OpSecretRepository` port
 (`repositories/op_cli_secret_repository.go`); the domain layer never shells
 out directly.
+
+`aisync key rekey --new-key <file>` moves the sync repo to another key:
+every `.age` file outside `.git` and `.aisync` is re-encrypted to the new
+recipients, bundles are renamed to the hash the new identity gives them,
+`encryption.recipients` swaps the old key's recipient for the new one's (or
+takes `--recipient` whole; a mix of post-quantum and classic recipients is
+refused), the commit is marked encryption-only, the transcripts branch is
+republished through `TranscriptService.Rekey`, and the identity file is
+replaced last, the old one kept as `<file>.old-<UTC time>`. It must stay safe
+to run again after any failure: it plans before writing, stages every write,
+accepts in a dirty clone only the changes a re-key to the same key makes, and
+pushes even with nothing new to commit.
 
 ## Go Conventions
 
@@ -341,6 +353,7 @@ When asked to change something, read these files before suggesting edits:
 | Encrypted forbidden-terms repo                 | `internal/infrastructure/repositories/age_forbidden_terms_repository.go`  |
 | `aisync nda` command (add/remove/list/ignore)  | `internal/domain/commands/nda.go`                                         |
 | `aisync key` command (generate/import/export/import-from-op) | `internal/domain/commands/key.go`                            |
+| `aisync key rekey` (move the repo to a new age key) | `internal/domain/commands/key_rekey.go`                              |
 | 1Password age-identity lookup (`op` CLI)       | `internal/infrastructure/repositories/op_cli_secret_repository.go`        |
 | File merge strategies                          | `internal/infrastructure/services/{hooks,settings}_merger.go`             |
 | Atomic apply (two-phase commit)                | `internal/infrastructure/services/atomic_apply_service.go`                |
@@ -349,6 +362,7 @@ When asked to change something, read these files before suggesting edits:
 | Bundle prune (`aisync bundles prune`)          | `internal/domain/commands/bundles_prune.go`                               |
 | Bundle entities + config (BundleSpec, modes)   | `internal/domain/entities/{bundle_manifest,bundle_state,tool}.go`         |
 | Test stubs                                     | `test/doubles/mocks.go`                                                   |
+| In-memory age and work-tree doubles            | `test/doubles/{fake_age,worktree_git}.go`                                 |
 
 <!-- chlog:start -->
 ## Changelog (chlog) — MANDATORY

@@ -3,6 +3,7 @@ package commands
 import (
 	"io"
 	"path/filepath"
+	"time"
 
 	"github.com/rios0rios0/aisync/internal/domain/entities"
 )
@@ -29,4 +30,10 @@ func ExposeLegacyHits(c *PushCommand, repoPath, toolName string, extra []string)
 		paths = append(paths, filepath.ToSlash(hit.fullPath))
 	}
 	return paths
+}
+
+// SetRekeyClock makes c read the time from now, so the name it keeps a
+// replaced identity under is known in advance.
+func SetRekeyClock(c *RekeyCommand, now func() time.Time) {
+	c.now = now
 }

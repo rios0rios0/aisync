@@ -3,9 +3,11 @@ package controllers
 import (
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -144,8 +146,9 @@ func NewRootCommand(version string) (*cobra.Command, func(repositories.GitReposi
 		manifestRepo, encryptionSvc, atomicApplySvc, promptSvc,
 		differ, infraRepos.NewExecGitRepoHistory(),
 	).WithExcludes(excludeRepo)
+	transcriptSvc := services.NewGitTranscriptService(encryptionSvc)
 	transcriptSyncer := commands.NewTranscriptSyncer(
-		services.NewGitTranscriptService(encryptionSvc), infraRepos.NewJSONTranscriptBaseRepository(),
+		transcriptSvc, infraRepos.NewJSONTranscriptBaseRepository(),
 		atomicApplySvc, promptSvc, differ,
 	).WithExcludes(excludeRepo)
 	pullCmd := commands.NewPullCommand(
@@ -167,6 +170,7 @@ func NewRootCommand(version string) (*cobra.Command, func(repositories.GitReposi
 		configRepo, sourceRepo, diffSvc, personalSyncer, differ, formatter, diffViewer,
 	).WithExcludes(excludeRepo)
 	keyCmd := commands.NewKeyCommand(configRepo, encryptionSvc, opSecretRepo)
+	rekeyCmd := commands.NewRekeyCommand(configRepo, gitProxy, encryptionSvc, bundleSvc, transcriptSvc)
 	deviceCmd := commands.NewDeviceCommand(stateRepo)
 	doctorCmd := commands.NewDoctorCommand(configRepo, stateRepo, encryptionSvc, toolDetector, gitProxy, formatter)
 	migrateCmd := commands.NewMigrateCommand(configRepo, manifestRepo, sourceRepo)
@@ -207,7 +211,7 @@ Quick start:
 		newDiffSubcmd(diffCmd),
 		newWatchSubcmd(watchCmd),
 		newStatusSubcmd(statusCmd),
-		newKeySubcmd(keyCmd),
+		newKeySubcmd(keyCmd, rekeyCmd),
 		newDeviceSubcmd(deviceCmd),
 		newDoctorSubcmd(doctorCmd),
 		newMigrateSubcmd(migrateCmd),
@@ -613,7 +617,7 @@ func newStatusSubcmd(statusCmd *commands.StatusCommand) *cobra.Command {
 	return cmd
 }
 
-func newKeySubcmd(keyCmd *commands.KeyCommand) *cobra.Command {
+func newKeySubcmd(keyCmd *commands.KeyCommand, rekeyCmd *commands.RekeyCommand) *cobra.Command {
 	//nolint:exhaustruct // cobra command does not require all fields
 	parent := &cobra.Command{Use: "key", Short: "Manage age encryption keys"}
 
@@ -639,8 +643,99 @@ func newKeySubcmd(keyCmd *commands.KeyCommand) *cobra.Command {
 			Args:  cobra.NoArgs,
 			RunE:  func(cmd *cobra.Command, _ []string) error { return keyCmd.ImportFromOp(resolveConfigPath(cmd)) },
 		},
+		newKeyRekeySubcmd(rekeyCmd),
 	)
 	return parent
+}
+
+func newKeyRekeySubcmd(rekeyCmd *commands.RekeyCommand) *cobra.Command {
+	//nolint:exhaustruct // cobra command does not require all fields
+	cmd := &cobra.Command{
+		Use:   "rekey",
+		Short: "Re-encrypt the sync repo to a new age key and switch this device to it",
+		Long: `Re-encrypt everything in the sync repo from the current age key to a new one:
+the personal files, the bundles, the forbidden-terms list and the conversations
+on the transcripts branch. Bundles and conversations get the names the new key
+gives them, config.yaml lists the new recipients, both branches are pushed, and
+this device's identity file is replaced by the new key, the old one kept beside
+it as <file>.old-<UTC time>.
+
+The sync repo must have no uncommitted changes other than those of an earlier
+re-key to the same key, which a second run finishes. Every other device needs
+the new key in its identity file before its next pull.`,
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			newKey, _ := cmd.Flags().GetString("new-key")
+			oldKey, _ := cmd.Flags().GetString("old-key")
+			recipients, _ := cmd.Flags().GetStringArray("recipient")
+			dryRun, _ := cmd.Flags().GetBool("dry-run")
+			result, err := rekeyCmd.Execute(resolveConfigPath(cmd), resolveRepoPath(cmd), commands.RekeyOptions{
+				NewIdentityPath: newKey,
+				OldIdentityPath: oldKey,
+				Recipients:      recipients,
+				DryRun:          dryRun,
+			})
+			if err != nil {
+				return err
+			}
+			printRekeyResult(cmd.OutOrStdout(), result, dryRun)
+			return nil
+		},
+	}
+	cmd.Flags().String("new-key", "", "identity file of the age key to move the sync repo to")
+	cmd.Flags().String("old-key", "",
+		"identity file of the key the sync repo is encrypted to now (default: the configured identity)")
+	cmd.Flags().StringArray("recipient", nil,
+		"recipient to encrypt to, repeatable; replaces the configured recipients (the new key's is always kept)")
+	cmd.Flags().Bool("dry-run", false, "pull, then show what would change without changing anything else")
+	_ = cmd.MarkFlagRequired("new-key")
+	return cmd
+}
+
+// printRekeyResult tells the user what the re-key changed, or would change.
+func printRekeyResult(out io.Writer, result *commands.RekeyResult, dryRun bool) {
+	if result.UpToDate {
+		fmt.Fprintf(out, "The sync repo's key and the new key are the same (%s); nothing to do. "+
+			"To move from another key, name it with --old-key.\n", result.IdentityPath)
+		return
+	}
+	verb := "Re-encrypted"
+	if dryRun {
+		verb = "Would re-encrypt"
+	}
+	fmt.Fprintf(out, "%s %d file(s) and %d conversation(s); %d bundle(s) get new names, "+
+		"%d file(s) already used the new key.\n",
+		verb, result.Files, result.Conversations, result.Bundles, result.AlreadyNew)
+	abbreviated := make([]string, 0, len(result.Recipients))
+	for _, recipient := range result.Recipients {
+		abbreviated = append(abbreviated, abbreviateRecipient(recipient))
+	}
+	fmt.Fprintf(out, "Recipients: %s\n", strings.Join(abbreviated, ", "))
+	if dryRun {
+		fmt.Fprintln(out, "Dry run: nothing was changed.")
+		return
+	}
+	if result.Pushed {
+		fmt.Fprintln(out, "Pushed the re-encrypted sync repo.")
+	}
+	if result.KeptIdentity != "" {
+		fmt.Fprintf(out, "This device now uses the new key in %s; the previous one is kept as %s.\n",
+			result.IdentityPath, result.KeptIdentity)
+	}
+	fmt.Fprintln(out, "Install the new key on every other device before its next pull.")
+}
+
+// abbreviateRecipient shortens an age recipient for display: a post-quantum
+// one is nearly two thousand characters long.
+func abbreviateRecipient(recipient string) string {
+	const (
+		keep     = 12
+		ellipsis = "..."
+	)
+	if len(recipient) <= keep+len(ellipsis)+keep {
+		return recipient
+	}
+	return recipient[:keep] + ellipsis + recipient[len(recipient)-keep:]
 }
 
 func newNDASubcmd(ndaCmd *commands.NDACommand) *cobra.Command {

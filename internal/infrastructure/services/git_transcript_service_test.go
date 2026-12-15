@@ -278,3 +278,138 @@ func TestGitTranscriptService(t *testing.T) {
 		assert.Contains(t, err.Error(), "origin")
 	})
 }
+
+// newKey generates another age identity for the remote's sync repo and
+// returns its path and recipient.
+func (r *transcriptRemote) newKey(t *testing.T) (string, string) {
+	t.Helper()
+	identity := filepath.Join(t.TempDir(), "new-key.txt")
+	recipient, err := services.NewAgeEncryptionService().GenerateKey(identity)
+	require.NoError(t, err)
+	return identity, recipient
+}
+
+func (r *transcriptRemote) rekey(t *testing.T, newIdentity, newRecipient string) (int, error) {
+	t.Helper()
+	return r.service.Rekey(
+		r.repoPath, "transcripts", r.identity, newIdentity, []string{newRecipient}, "sync(test): re-keyed",
+	)
+}
+
+func TestGitTranscriptService_Rekey(t *testing.T) {
+	t.Parallel()
+
+	modTime := time.Date(2026, 12, 15, 9, 30, 0, 0, time.UTC)
+	session := "claude/-home-user-Development-acme-backend/0e1f.jsonl"
+	memory := "claude/-home-user-Development-acme-backend/memory/MEMORY.md"
+
+	t.Run("should move every conversation to the new key under new names when re-keyed", func(t *testing.T) {
+		t.Parallel()
+		// given
+		remote := newTranscriptRemote(t)
+		snapshot := entities.NewTranscriptSnapshot()
+		snapshot.Files[session] = newFile(session, "{\"turn\":1}\n", modTime)
+		snapshot.Files[memory] = newFile(memory, "- remembered\n", modTime)
+		require.NoError(t, remote.publish(t, snapshot))
+		before := remote.fetch(t)
+		newIdentity, newRecipient := remote.newKey(t)
+
+		// when
+		count, err := remote.rekey(t, newIdentity, newRecipient)
+
+		// then
+		require.NoError(t, err)
+		assert.Equal(t, 2, count)
+		after, err := remote.service.Fetch(remote.repoPath, "transcripts", newIdentity)
+		require.NoError(t, err)
+		require.Len(t, after.Files, 2)
+		for key, old := range before.Files {
+			file := after.Files[key]
+			assert.Equal(t, old.Checksum, file.Checksum)
+			assert.True(t, old.ModTime.Equal(file.ModTime))
+			assert.Equal(t, old.Device, file.Device)
+			assert.NotEqual(t, old.Stored, file.Stored, "the new key names %s differently", key)
+			content, readErr := remote.service.Read(remote.repoPath, after.Lease, file, newIdentity)
+			require.NoError(t, readErr)
+			assert.Equal(t, string(snapshot.Files[key].Content), string(content))
+		}
+		assert.Equal(t, "1", runTestGit(t, remote.remotePath, "rev-list", "--count", "refs/heads/transcripts"))
+	})
+
+	t.Run("should leave nothing the old key opens when re-keyed", func(t *testing.T) {
+		t.Parallel()
+		// given
+		remote := newTranscriptRemote(t)
+		snapshot := entities.NewTranscriptSnapshot()
+		snapshot.Files[session] = newFile(session, "{\"turn\":1}\n", modTime)
+		require.NoError(t, remote.publish(t, snapshot))
+		newIdentity, newRecipient := remote.newKey(t)
+
+		// when
+		_, err := remote.rekey(t, newIdentity, newRecipient)
+
+		// then
+		require.NoError(t, err)
+		_, fetchErr := remote.service.Fetch(remote.repoPath, "transcripts", remote.identity)
+		require.Error(t, fetchErr)
+		after, err := remote.service.Fetch(remote.repoPath, "transcripts", newIdentity)
+		require.NoError(t, err)
+		_, readErr := remote.service.Read(remote.repoPath, after.Lease, after.Files[session], remote.identity)
+		require.Error(t, readErr)
+	})
+
+	t.Run("should change nothing when the conversations already use the new key", func(t *testing.T) {
+		t.Parallel()
+		// given
+		remote := newTranscriptRemote(t)
+		snapshot := entities.NewTranscriptSnapshot()
+		snapshot.Files[session] = newFile(session, "{\"turn\":1}\n", modTime)
+		require.NoError(t, remote.publish(t, snapshot))
+		newIdentity, newRecipient := remote.newKey(t)
+		_, err := remote.rekey(t, newIdentity, newRecipient)
+		require.NoError(t, err)
+		head := runTestGit(t, remote.remotePath, "rev-parse", "refs/heads/transcripts")
+
+		// when
+		count, err := remote.rekey(t, newIdentity, newRecipient)
+
+		// then
+		require.NoError(t, err)
+		assert.Equal(t, 0, count)
+		assert.Equal(t, head, runTestGit(t, remote.remotePath, "rev-parse", "refs/heads/transcripts"))
+	})
+
+	t.Run("should do nothing when no conversations were ever published", func(t *testing.T) {
+		t.Parallel()
+		// given
+		remote := newTranscriptRemote(t)
+		newIdentity, newRecipient := remote.newKey(t)
+
+		// when
+		count, err := remote.rekey(t, newIdentity, newRecipient)
+
+		// then
+		require.NoError(t, err)
+		assert.Equal(t, 0, count)
+	})
+
+	t.Run("should fail when neither key opens the conversations", func(t *testing.T) {
+		t.Parallel()
+		// given
+		remote := newTranscriptRemote(t)
+		snapshot := entities.NewTranscriptSnapshot()
+		snapshot.Files[session] = newFile(session, "{\"turn\":1}\n", modTime)
+		require.NoError(t, remote.publish(t, snapshot))
+		strangerIdentity, _ := remote.newKey(t)
+		newIdentity, newRecipient := remote.newKey(t)
+
+		// when
+		_, err := remote.service.Rekey(remote.repoPath, "transcripts", strangerIdentity, newIdentity,
+			[]string{newRecipient}, "sync(test): re-keyed")
+
+		// then
+		require.Error(t, err)
+		_, fetchErr := remote.service.Fetch(remote.repoPath, "transcripts", remote.identity)
+		require.NoError(t, fetchErr)
+	})
+}

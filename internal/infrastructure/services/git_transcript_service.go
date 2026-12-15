@@ -79,23 +79,14 @@ func (s *GitTranscriptService) Fetch(repoPath, branch, identityPath string) (*en
 	if err != nil {
 		return nil, err
 	}
-
-	ref := "refs/remotes/origin/" + branch
-	_, stderr, err := runGit(bare, transcriptNetworkTimeout, nil,
-		"fetch", "--quiet", "--no-tags", "--depth=1", url, "+refs/heads/"+branch+":"+ref)
+	lease, err := fetchSnapshot(bare, url, branch)
 	if err != nil {
-		if strings.Contains(stderr, "couldn't find remote ref") {
-			_, _, _ = runGit(bare, transcriptLocalTimeout, nil, "update-ref", "-d", ref)
-			return entities.NewTranscriptSnapshot(), nil
-		}
-		return nil, fmt.Errorf("fetching the %s branch: %w", branch, err)
+		return nil, err
 	}
-
-	lease, _, err := runGit(bare, transcriptLocalTimeout, nil, "rev-parse", ref)
-	if err != nil {
-		return nil, fmt.Errorf("resolving the fetched %s branch: %w", branch, err)
+	if lease == "" {
+		return entities.NewTranscriptSnapshot(), nil
 	}
-	snapshot, err := s.readIndex(bare, strings.TrimSpace(string(lease)), identityPath)
+	snapshot, err := s.readIndex(bare, lease, identityPath)
 	if err != nil {
 		return nil, err
 	}
@@ -103,23 +94,32 @@ func (s *GitTranscriptService) Fetch(repoPath, branch, identityPath string) (*en
 	return snapshot, nil
 }
 
-// readIndex decrypts the index of the snapshot at lease.
-func (s *GitTranscriptService) readIndex(bare, lease, identityPath string) (*entities.TranscriptSnapshot, error) {
-	ciphertext, _, err := runGit(bare, transcriptLocalTimeout, nil, "cat-file", "blob", lease+":"+transcriptIndexName)
+// fetchSnapshot fetches branch into its tracking ref and returns the commit
+// it points at, or "" when the remote has no such branch.
+func fetchSnapshot(bare, url, branch string) (string, error) {
+	ref := "refs/remotes/origin/" + branch
+	_, stderr, err := runGit(bare, transcriptNetworkTimeout, nil,
+		"fetch", "--quiet", "--no-tags", "--depth=1", url, "+refs/heads/"+branch+":"+ref)
 	if err != nil {
-		return nil, fmt.Errorf("reading the conversation index: %w", err)
-	}
-	plaintext, err := s.encryption.Decrypt(ciphertext, identityPath)
-	if err != nil {
-		return nil, fmt.Errorf("decrypting the conversation index (is this device's age key the shared one?): %w", err)
+		if strings.Contains(stderr, "couldn't find remote ref") {
+			_, _, _ = runGit(bare, transcriptLocalTimeout, nil, "update-ref", "-d", ref)
+			return "", nil
+		}
+		return "", fmt.Errorf("fetching the %s branch: %w", branch, err)
 	}
 
-	var index transcriptIndex
-	if err = json.Unmarshal(plaintext, &index); err != nil {
-		return nil, fmt.Errorf("parsing the conversation index: %w", err)
+	lease, _, err := runGit(bare, transcriptLocalTimeout, nil, "rev-parse", ref)
+	if err != nil {
+		return "", fmt.Errorf("resolving the fetched %s branch: %w", branch, err)
 	}
-	if index.Version > transcriptIndexVersion {
-		return nil, fmt.Errorf("the conversation index has version %d; update aisync to read it", index.Version)
+	return strings.TrimSpace(string(lease)), nil
+}
+
+// readIndex decrypts the index of the snapshot at lease.
+func (s *GitTranscriptService) readIndex(bare, lease, identityPath string) (*entities.TranscriptSnapshot, error) {
+	index, err := s.decryptIndex(bare, lease, identityPath)
+	if err != nil {
+		return nil, err
 	}
 
 	snapshot := &entities.TranscriptSnapshot{
@@ -136,6 +136,27 @@ func (s *GitTranscriptService) readIndex(bare, lease, identityPath string) (*ent
 		}
 	}
 	return snapshot, nil
+}
+
+// decryptIndex reads, decrypts and parses the index of the snapshot at lease.
+func (s *GitTranscriptService) decryptIndex(bare, lease, identityPath string) (*transcriptIndex, error) {
+	ciphertext, _, err := runGit(bare, transcriptLocalTimeout, nil, "cat-file", "blob", lease+":"+transcriptIndexName)
+	if err != nil {
+		return nil, fmt.Errorf("reading the conversation index: %w", err)
+	}
+	plaintext, err := s.encryption.Decrypt(ciphertext, identityPath)
+	if err != nil {
+		return nil, fmt.Errorf("decrypting the conversation index (is this device's age key the shared one?): %w", err)
+	}
+
+	var index transcriptIndex
+	if err = json.Unmarshal(plaintext, &index); err != nil {
+		return nil, fmt.Errorf("parsing the conversation index: %w", err)
+	}
+	if index.Version > transcriptIndexVersion {
+		return nil, fmt.Errorf("the conversation index has version %d; update aisync to read it", index.Version)
+	}
+	return &index, nil
 }
 
 // Read implements [repositories.TranscriptService].
@@ -196,26 +217,126 @@ func (s *GitTranscriptService) Publish(
 	if err != nil {
 		return err
 	}
+	commitID, err := pushSnapshot(bare, url, branch, snapshot.Lease, tree, message)
+	if err != nil {
+		return err
+	}
+	snapshot.Lease = commitID
+	return nil
+}
+
+// Rekey implements [repositories.TranscriptService]. Each file is
+// re-encrypted still compressed, one at a time, so a large snapshot never
+// has to fit in memory decompressed.
+func (s *GitTranscriptService) Rekey(
+	repoPath, branch, oldIdentityPath, newIdentityPath string,
+	recipients []string,
+	message string,
+) (int, error) {
+	if len(recipients) == 0 {
+		return 0, errors.New("conversations are only published encrypted; no age recipients are configured")
+	}
+	bare, url, err := prepareTranscriptRepo(repoPath)
+	if err != nil {
+		return 0, err
+	}
+	lease, err := fetchSnapshot(bare, url, branch)
+	if err != nil || lease == "" {
+		return 0, err
+	}
+	index, err := s.decryptIndex(bare, lease, oldIdentityPath)
+	if err != nil {
+		if _, newErr := s.decryptIndex(bare, lease, newIdentityPath); newErr == nil {
+			pruneTranscriptRepo(bare)
+			return 0, nil
+		}
+		return 0, err
+	}
+	nameKey, err := deriveNameKey(newIdentityPath, transcriptNameKeyInfoV1)
+	if err != nil {
+		return 0, fmt.Errorf("deriving the conversation name key: %w", err)
+	}
+	existing, err := listSnapshotBlobs(bare, lease)
+	if err != nil {
+		return 0, err
+	}
+
+	blobs := make(map[string]string, len(index.Files))
+	for i, file := range index.Files {
+		blob, rekeyErr := s.rekeyBlob(bare, existing, file, oldIdentityPath, newIdentityPath, recipients)
+		if rekeyErr != nil {
+			return 0, rekeyErr
+		}
+		stored := storedTranscriptName(file.Key, nameKey)
+		blobs[stored] = blob
+		index.Files[i].Stored = stored
+	}
+	index.Version = transcriptIndexVersion
+
+	tree, err := s.snapshotTree(bare, index, blobs, recipients)
+	if err != nil {
+		return 0, err
+	}
+	if _, err = pushSnapshot(bare, url, branch, lease, tree, message); err != nil {
+		return 0, err
+	}
+	return len(index.Files), nil
+}
+
+// rekeyBlob re-encrypts one stored file to recipients as it is, still
+// compressed, and returns the blob it now has.
+func (s *GitTranscriptService) rekeyBlob(
+	bare string,
+	existing map[string]string,
+	file transcriptIndexFile,
+	oldIdentityPath, newIdentityPath string,
+	recipients []string,
+) (string, error) {
+	blob, ok := existing[file.Stored]
+	if !ok {
+		return "", fmt.Errorf("the fetched snapshot no longer has %s", file.Key)
+	}
+	ciphertext, _, err := runGit(bare, transcriptLocalTimeout, nil, "cat-file", "blob", blob)
+	if err != nil {
+		return "", fmt.Errorf("reading %s from the snapshot: %w", file.Key, err)
+	}
+	compressed, err := s.encryption.Decrypt(ciphertext, oldIdentityPath)
+	if err != nil {
+		var newErr error
+		if compressed, newErr = s.encryption.Decrypt(ciphertext, newIdentityPath); newErr != nil {
+			return "", fmt.Errorf("decrypting %s: %w", file.Key, err)
+		}
+	}
+	reencrypted, err := s.encryption.Encrypt(compressed, recipients)
+	if err != nil {
+		return "", fmt.Errorf("encrypting %s: %w", file.Key, err)
+	}
+	return hashObject(bare, reencrypted)
+}
+
+// pushSnapshot commits tree as the only commit of branch and pushes it with a
+// lease on the commit the branch was fetched at, returning the new commit. It
+// returns [repositories.ErrSnapshotMoved] when the branch moved meanwhile.
+func pushSnapshot(bare, url, branch, lease, tree, message string) (string, error) {
 	commit, _, err := runGit(bare, transcriptLocalTimeout, nil, "commit-tree", tree, "-m", message)
 	if err != nil {
-		return fmt.Errorf("committing the conversation snapshot: %w", err)
+		return "", fmt.Errorf("committing the conversation snapshot: %w", err)
 	}
 	commitID := strings.TrimSpace(string(commit))
 
-	lease := "--force-with-lease=refs/heads/" + branch + ":" + snapshot.Lease
+	leaseFlag := "--force-with-lease=refs/heads/" + branch + ":" + lease
 	_, stderr, err := runGit(bare, transcriptNetworkTimeout, nil,
-		"push", "--quiet", lease, url, commitID+":refs/heads/"+branch)
+		"push", "--quiet", leaseFlag, url, commitID+":refs/heads/"+branch)
 	if err != nil {
 		if strings.Contains(stderr, "stale info") {
-			return repositories.ErrSnapshotMoved
+			return "", repositories.ErrSnapshotMoved
 		}
-		return fmt.Errorf("pushing the conversation snapshot: %w", err)
+		return "", fmt.Errorf("pushing the conversation snapshot: %w", err)
 	}
 
 	_, _, _ = runGit(bare, transcriptLocalTimeout, nil, "update-ref", "refs/remotes/origin/"+branch, commitID)
-	snapshot.Lease = commitID
 	pruneTranscriptRepo(bare)
-	return nil
+	return commitID, nil
 }
 
 // writeSnapshotTree stores every new or changed file, reuses the blobs of
@@ -237,20 +358,36 @@ func (s *GitTranscriptService) writeSnapshotTree(
 	}
 	sort.Strings(keys)
 
-	index := transcriptIndex{Version: transcriptIndexVersion, Files: make([]transcriptIndexFile, 0, len(keys))}
-	dirs := make(map[string][]string)
+	index := &transcriptIndex{Version: transcriptIndexVersion, Files: make([]transcriptIndexFile, 0, len(keys))}
+	blobs := make(map[string]string, len(keys))
 	for _, key := range keys {
 		file := snapshot.Files[key]
 		blob, stored, storeErr := s.storeFile(bare, file, existing, recipients, nameKey)
 		if storeErr != nil {
 			return "", storeErr
 		}
-		dir, name := path.Split(stored)
-		dir = strings.TrimSuffix(dir, "/")
-		dirs[dir] = append(dirs[dir], "100644 blob "+blob+"\t"+name)
+		blobs[stored] = blob
 		index.Files = append(index.Files, transcriptIndexFile{
 			Key: key, Stored: stored, Checksum: file.Checksum, ModTime: file.ModTime.UTC(), Device: file.Device,
 		})
+	}
+	return s.snapshotTree(bare, index, blobs, recipients)
+}
+
+// snapshotTree encrypts index to recipients and writes the root tree of a
+// snapshot: the index beside one subtree per tool, which holds the blobs
+// keyed by their stored path ("<tool>/<name>.age").
+func (s *GitTranscriptService) snapshotTree(
+	bare string,
+	index *transcriptIndex,
+	blobs map[string]string,
+	recipients []string,
+) (string, error) {
+	dirs := make(map[string][]string)
+	for stored, blob := range blobs {
+		dir, name := path.Split(stored)
+		dir = strings.TrimSuffix(dir, "/")
+		dirs[dir] = append(dirs[dir], "100644 blob "+blob+"\t"+name)
 	}
 
 	plainIndex, err := json.Marshal(index)

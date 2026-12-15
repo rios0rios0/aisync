@@ -38,7 +38,7 @@ func (c *KeyCommand) Generate(configPath string) error {
 		return fmt.Errorf("failed to load config: %w", err)
 	}
 
-	identityPath := c.resolveIdentityPath(config.Encryption.Identity)
+	identityPath := identityFilePath(config.Encryption.Identity)
 	logger.Infof("generating new age key pair at %s", identityPath)
 
 	publicKey, err := c.encryptionService.GenerateKey(identityPath)
@@ -67,7 +67,7 @@ func (c *KeyCommand) Import(configPath, keyPath string) error {
 		return fmt.Errorf("failed to load config: %w", err)
 	}
 
-	identityPath := c.resolveIdentityPath(config.Encryption.Identity)
+	identityPath := identityFilePath(config.Encryption.Identity)
 	logger.Infof("importing age key from %s to %s", keyPath, identityPath)
 
 	if err = c.encryptionService.ImportKey(keyPath, identityPath); err != nil {
@@ -94,7 +94,7 @@ func (c *KeyCommand) Import(configPath, keyPath string) error {
 
 // ImportFromOp fetches the age identity from a 1Password item via the
 // `op` CLI and writes it to the path aisync uses for every other key
-// operation (resolveIdentityPath: config.Encryption.Identity →
+// operation (identityFilePath: config.Encryption.Identity →
 // AISYNC_KEY_FILE → ~/.config/aisync/key.txt). The pubkey derived from
 // the imported identity is appended to the recipients list so future
 // pushes encrypt to this device too.
@@ -116,7 +116,7 @@ func (c *KeyCommand) ImportFromOp(configPath string) error {
 
 	vault := config.Encryption.Op.Vault
 	item := config.Encryption.Op.ItemOrDefault()
-	identityPath := c.resolveIdentityPath(config.Encryption.Identity)
+	identityPath := identityFilePath(config.Encryption.Identity)
 
 	logger.Infof("fetching age identity from 1Password item %q in vault %q", item, vault)
 	content, err := c.opSecretRepo.GetIdentity(vault, item)
@@ -153,7 +153,7 @@ func (c *KeyCommand) Export(configPath string) error {
 		return fmt.Errorf("failed to load config: %w", err)
 	}
 
-	identityPath := c.resolveIdentityPath(config.Encryption.Identity)
+	identityPath := identityFilePath(config.Encryption.Identity)
 
 	publicKey, err := c.encryptionService.ExportPublicKey(identityPath)
 	if err != nil {
@@ -181,18 +181,6 @@ func (c *KeyCommand) AddRecipient(configPath, publicKey string) error {
 	logger.Infof("added recipient %s", publicKey)
 
 	return nil
-}
-
-// resolveIdentityPath expands the identity path from the config, falling back
-// to the AISYNC_KEY_FILE environment variable and then the default location.
-func (c *KeyCommand) resolveIdentityPath(identity string) string {
-	if identity == "" {
-		if envKey := os.Getenv("AISYNC_KEY_FILE"); envKey != "" {
-			return ExpandHome(envKey)
-		}
-		identity = "~/.config/aisync/key.txt"
-	}
-	return ExpandHome(identity)
 }
 
 // appendUniqueRecipient appends a public key to the recipients slice only if
