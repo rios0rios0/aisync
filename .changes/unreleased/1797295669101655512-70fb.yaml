@@ -1,0 +1,3 @@
+kind: 'Fixed'
+body: 'fixed the pull offering to delete a project whose bundle it could not read, or that arrived under another name after a re-key, as if another device had removed it'
+time: '2026-12-15T00:47:49.101600668Z'

@@ -919,6 +919,30 @@ type MockTranscriptService struct {
 	ReadCalls    int
 	PublishCalls int
 	commits      int
+
+	// RekeyErrs fails the Rekey calls in order, one error per call; a nil
+	// entry or a call past the end succeeds, reporting every file as
+	// re-encrypted.
+	RekeyErrs        []error
+	RekeyCalls       int
+	RekeyOldIdentity string
+	RekeyNewIdentity string
+	RekeyRecipients  []string
+}
+
+func (m *MockTranscriptService) Rekey(
+	_, _, oldIdentityPath, newIdentityPath string,
+	recipients []string,
+	_ string,
+) (int, error) {
+	m.RekeyCalls++
+	m.RekeyOldIdentity = oldIdentityPath
+	m.RekeyNewIdentity = newIdentityPath
+	m.RekeyRecipients = recipients
+	if m.RekeyCalls <= len(m.RekeyErrs) && m.RekeyErrs[m.RekeyCalls-1] != nil {
+		return 0, m.RekeyErrs[m.RekeyCalls-1]
+	}
+	return len(m.Files), nil
 }
 
 func (m *MockTranscriptService) Fetch(_, _, _ string) (*entities.TranscriptSnapshot, error) {

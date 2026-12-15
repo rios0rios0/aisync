@@ -36,6 +36,21 @@ type TranscriptService interface {
 		recipients []string,
 		identityPath, message string,
 	) error
+
+	// Rekey moves the snapshot on branch to other recipients, as one
+	// parentless commit pushed with a lease. The index and every file are
+	// decrypted with oldIdentityPath, or with newIdentityPath for a file the
+	// old key cannot open, encrypted to recipients as they are, and stored
+	// under the names newIdentityPath's key gives them, so each file keeps
+	// its key, checksum, time and device. It returns how many files it
+	// re-encrypted: none when the branch does not exist or its index opens
+	// only with newIdentityPath already. It returns [ErrSnapshotMoved] when
+	// another device published meanwhile.
+	Rekey(
+		repoPath, branch, oldIdentityPath, newIdentityPath string,
+		recipients []string,
+		message string,
+	) (int, error)
 }
 
 // TranscriptBaseRepository persists, per device, the checksum each

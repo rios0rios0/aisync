@@ -1,0 +1,3 @@
+kind: 'Added'
+body: 'added `aisync key rekey`, which moves the sync repo to a new age key: it re-encrypts the personal files, bundles, forbidden-terms list and conversations to the new recipients, renames bundles and conversations for the new key, updates `encryption.recipients`, pushes both branches, and switches the device to the new identity, keeping the old one as `<file>.old-<UTC time>`; a run that stops midway is finished by the next one'
+time: '2026-12-15T00:47:49.092006918Z'

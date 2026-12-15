@@ -16,7 +16,10 @@ import (
 // the remote shipped, merges the contained files into the matching
 // local directory, and prompts the user to remove projects whose bundle
 // has been deleted upstream. The full bundle-state cache is rewritten
-// at the end so the next pull computes the correct deletion set.
+// at the end so the next pull computes the correct deletion set. A target
+// where any bundle could not be applied keeps its cached entries: a bundle
+// this device cannot read, such as one encrypted to a key it does not hold
+// yet, is not a bundle another device deleted.
 func (c *PullCommand) applyBundles(config *entities.Config, repoPath string) {
 	if c.bundleService == nil || c.bundleStateRepo == nil {
 		return
@@ -33,6 +36,7 @@ func (c *PullCommand) applyBundles(config *entities.Config, repoPath string) {
 	}
 
 	current := entities.NewBundleState()
+	unreadTargets := make(map[string]bool)
 	for toolName, tool := range config.Tools {
 		if !tool.Enabled || len(tool.Bundles) == 0 {
 			continue
@@ -40,10 +44,13 @@ func (c *PullCommand) applyBundles(config *entities.Config, repoPath string) {
 		toolPath := ExpandHome(tool.Path)
 		identityPath := ExpandHome(config.Encryption.Identity)
 		for _, spec := range tool.Bundles {
-			c.applyToolBundles(repoPath, toolName, toolPath, identityPath, spec, current)
+			if !c.applyToolBundles(repoPath, toolName, toolPath, identityPath, spec, current) {
+				unreadTargets[bundleTargetKey(toolName, spec.Target)] = true
+			}
 		}
 	}
 
+	keepUnreadBundles(cached, current, unreadTargets)
 	c.promptForRemovedBundles(cached, current, config)
 
 	if saveErr := c.bundleStateRepo.Save(current); saveErr != nil {
@@ -54,27 +61,33 @@ func (c *PullCommand) applyBundles(config *entities.Config, repoPath string) {
 // applyToolBundles processes every <hash>.age file under one tool's
 // bundle target directory: decrypts each, asks the bundle service to
 // merge it into the matching local source directory, and records the
-// hash → original-name mapping in `current` for deletion detection.
+// hash → original-name mapping in `current` for deletion detection. It
+// reports whether every bundle there was applied.
 func (c *PullCommand) applyToolBundles(
 	repoPath, toolName, toolPath, identityPath string,
 	spec entities.BundleSpec,
 	current *entities.BundleState,
-) {
+) bool {
 	targetDir := filepath.Join(repoPath, "personal", toolName, spec.Target)
 	entries, err := os.ReadDir(targetDir)
 	if err != nil {
 		if !os.IsNotExist(err) {
 			logger.Warnf("bundle scan %s: %v", targetDir, err)
+			return false
 		}
-		return
+		return true
 	}
 
+	applied := true
 	for _, entry := range entries {
 		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".age") {
 			continue
 		}
-		c.applyOneBundle(targetDir, entry.Name(), toolName, toolPath, identityPath, spec, current)
+		if !c.applyOneBundle(targetDir, entry.Name(), toolName, toolPath, identityPath, spec, current) {
+			applied = false
+		}
 	}
+	return applied
 }
 
 // applyOneBundle decrypts a single <hash>.age bundle, merges its contents
@@ -82,25 +95,25 @@ func (c *PullCommand) applyToolBundles(
 // original-name mapping in `current` for deletion detection. Every failure
 // mode — an unreadable file, a bundle that will not decrypt, an unsafe
 // manifest name, or a failed merge — is logged and skipped so one bad bundle
-// never aborts the rest. Extracted from applyToolBundles to keep cognitive
-// complexity in check.
+// never aborts the rest; it reports whether the bundle was applied.
+// Extracted from applyToolBundles to keep cognitive complexity in check.
 func (c *PullCommand) applyOneBundle(
 	targetDir, fileName, toolName, toolPath, identityPath string,
 	spec entities.BundleSpec,
 	current *entities.BundleState,
-) {
+) bool {
 	hash := strings.TrimSuffix(fileName, ".age")
 	bundlePath := filepath.Join(targetDir, fileName)
 
 	ciphertext, readErr := os.ReadFile(bundlePath)
 	if readErr != nil {
 		logger.Warnf("read bundle %s: %v", bundlePath, readErr)
-		return
+		return false
 	}
 	manifest, files, extractErr := c.bundleService.Extract(ciphertext, identityPath)
 	if extractErr != nil {
 		logger.Warnf("extract bundle %s: %v", bundlePath, extractErr)
-		return
+		return false
 	}
 	// In subdirs mode each bundle restores into a per-project subdir under
 	// the source root, and manifest.OriginalName is joined into the
@@ -117,14 +130,14 @@ func (c *PullCommand) applyOneBundle(
 				"refuse bundle %s: manifest OriginalName %q is not a single safe path segment",
 				bundlePath, manifest.OriginalName,
 			)
-			return
+			return false
 		}
 		localDir = filepath.Join(toolPath, spec.Source, manifest.OriginalName)
 	}
 	report, mergeErr := c.bundleService.MergeIntoLocal(files, localDir, spec.EffectiveMergeStrategy())
 	if mergeErr != nil {
 		logger.Warnf("merge bundle %s: %v", bundlePath, mergeErr)
-		return
+		return false
 	}
 
 	current.Bundles[bundleStateKey(toolName, spec.Target, hash)] = entities.BundleStateEntry{
@@ -141,6 +154,19 @@ func (c *PullCommand) applyOneBundle(
 			len(report.Added), len(report.Overwrote), len(report.SkippedNew),
 		)
 	}
+	return true
+}
+
+// keepUnreadBundles carries the cached entries of every target where a bundle
+// could not be applied into `current`, so a bundle this device failed to read
+// is neither offered for removal nor forgotten.
+func keepUnreadBundles(cached, current *entities.BundleState, unreadTargets map[string]bool) {
+	for key, entry := range cached.Bundles {
+		if _, present := current.Bundles[key]; present || !unreadTargets[bundleTargetKey(entry.Tool, entry.Target)] {
+			continue
+		}
+		current.Bundles[key] = entry
+	}
 }
 
 // promptForRemovedBundles compares the previous-pull cache against the
@@ -148,13 +174,19 @@ func (c *PullCommand) applyOneBundle(
 // `current` was deleted upstream — for each one whose local source
 // directory still exists, ask the user whether to remove it locally
 // too. Auto-removal is intentionally avoided so a remote `prune`
-// mistake cannot wipe local state without confirmation.
+// mistake cannot wipe local state without confirmation. A bundle the pull
+// restored under another name is still present: bundle names are derived
+// from the age identity, so a re-key renames every bundle.
 func (c *PullCommand) promptForRemovedBundles(
 	cached, current *entities.BundleState,
 	config *entities.Config,
 ) {
+	restored := make(map[string]bool, len(current.Bundles))
+	for _, entry := range current.Bundles {
+		restored[bundleRestoreKey(entry)] = true
+	}
 	for key, entry := range cached.Bundles {
-		if _, stillPresent := current.Bundles[key]; stillPresent {
+		if _, stillPresent := current.Bundles[key]; stillPresent || restored[bundleRestoreKey(entry)] {
 			continue
 		}
 		c.handleRemovedBundle(entry, config)
@@ -225,6 +257,17 @@ func bundleSpecByTarget(tool entities.Tool, target string) (entities.BundleSpec,
 // deletion-detection diff would act on the wrong entry.
 func bundleStateKey(toolName, target, hash string) string {
 	return toolName + "/" + target + "/" + hash
+}
+
+// bundleTargetKey names one tool's bundle target.
+func bundleTargetKey(toolName, target string) string {
+	return toolName + "/" + target
+}
+
+// bundleRestoreKey names what a bundle restores, whatever name it is stored
+// under: its tool, its target and the directory it came from.
+func bundleRestoreKey(entry entities.BundleStateEntry) string {
+	return bundleTargetKey(entry.Tool, entry.Target) + "/" + entry.OriginalName
 }
 
 // isSafePathSegment guards manifest.OriginalName before it is joined
