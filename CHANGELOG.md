@@ -22,6 +22,12 @@ Exceptions are acceptable depending on the circumstances (critical bug fixes tha
 
 ## [Unreleased]
 
+## [2.2.1] - 2026-12-16
+
+### Changed
+
+- changed the Go module `github.com/charmbracelet/x/ansi` from `v0.12.0` to `v0.12.1`
+
 ## [2.2.0] - 2026-12-15
 
 ### Added
