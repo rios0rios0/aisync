@@ -42,6 +42,8 @@ Clean Architecture with Hexagonal (Ports & Adapters) design. Dependencies always
 
 `controllers/root.go` is the composition root. `NewRootCommand(version)` creates every infrastructure instance, injects them into domain command constructors, and wires cobra subcommands. This is the only place where concrete types are referenced — domain commands accept only interfaces.
 
+`self-update` is wired there too, from cliforge's `selfupdate.NewCommand` with the build provenance policy in `controllers/self_update_attestation.go`: the signer workflow, which a test checks against `.github/workflows/default.yaml`, and the first release that publishes `attestation.jsonl`. `AISYNC_ATTESTATION` (`auto`, `require` or `skip`) sets what happens when `gh` cannot verify an update.
+
 ### Adding a New Command
 
 Adding a command touches 4 locations:
