@@ -79,6 +79,13 @@ the **only** place where concrete infrastructure types are referenced.
 command, then registers each cobra subcommand. Domain command constructors
 accept interfaces only — never a concrete infrastructure type.
 
+`self-update` is wired there too, from cliforge's `selfupdate.NewCommand`
+with the build provenance policy in `controllers/self_update_attestation.go`:
+the signer workflow, which a test checks against
+`.github/workflows/default.yaml`, and the first release that publishes
+`attestation.jsonl`. `AISYNC_ATTESTATION` (`auto`, `require` or `skip`) sets
+what happens when `gh` cannot verify an update.
+
 When adding a new command, touch exactly these four locations:
 
 1. `internal/domain/commands/<name>.go` — struct with a constructor that

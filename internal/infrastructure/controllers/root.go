@@ -935,7 +935,8 @@ func newBundlesSubcmd(pruneCmd *commands.PruneBundlesCommand) *cobra.Command {
 }
 
 func newSelfUpdateSubcmd(version string) *cobra.Command {
-	updateCmd := selfupdate.NewCommand(RepoOwner, RepoName, BinaryName, version)
+	updateCmd := selfupdate.NewCommand(RepoOwner, RepoName, BinaryName, version).
+		WithAttestation(selfUpdateAttestation())
 	//nolint:exhaustruct // cobra command does not require all fields
 	cmd := &cobra.Command{
 		Use: "self-update", Short: "Update aisync to the latest version", Args: cobra.NoArgs,

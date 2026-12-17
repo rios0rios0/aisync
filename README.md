@@ -23,7 +23,7 @@ Sync AI coding assistant configurations across devices. Pull shared rules from c
 - **Light conversation sync**: Recent conversations (and project memories) travel through a branch that only ever holds the current snapshot, so the repo stays the size of what you sync instead of growing with every session
 - **Secret scanning**: 15 regex patterns block accidental credential leaks before push
 - **Atomic apply**: Two-phase commit with journal prevents partial updates
-- **Self-update**: Single binary, updates from GitHub Releases via `aisync self-update`
+- **Self-update**: Single binary, updates from GitHub Releases via `aisync self-update`, which checks each release's checksums and build provenance before installing it
 
 ## Quick Start
 
@@ -243,6 +243,16 @@ aisync watch --polling-interval 15s --auto-push
 ### Encryption Filters
 
 New repos created with `aisync init` are automatically configured with git clean/smudge filters for transparent age encryption. Files matching `.aisyncencrypt` patterns are encrypted on `git add` and decrypted on `git checkout`. This works with `--use-system-git`; with built-in go-git, encryption is handled during push/pull.
+
+### Self-Update
+
+```bash
+aisync self-update            # install the latest release, after asking
+aisync self-update --force    # install it without asking
+aisync self-update --dry-run  # only show what would be installed
+```
+
+From `2.3.0` on, `aisync self-update` verifies the release it installs. It checks the archive's SHA-256 against the release's `checksums.txt` and the digest GitHub reports, and then has `gh attestation verify` prove its build provenance: from the release's `attestation.jsonl` with no token, or through the API when `gh` holds one. `AISYNC_ATTESTATION` sets what happens when `gh` cannot verify the archive: `auto`, the default, warns and relies on the digests alone when `gh` is missing or older than `2.51.0`, `require` refuses, and `skip` never verifies. A release from `2.3.0` on whose `attestation.jsonl` cannot be downloaded is refused when `gh` holds no token, in `auto` too. An archive `gh` does not verify is never installed, and every refusal leaves the running binary untouched.
 
 ## Recommended External Sources
 
