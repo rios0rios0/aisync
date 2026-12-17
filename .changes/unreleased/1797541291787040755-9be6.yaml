@@ -1,0 +1,3 @@
+kind: 'Fixed'
+body: 'fixed `make lint`, which golangci-lint `2.16.0` (rios0rios0/pipelines#872) failed on unchanged code: the `0700` mode `aisync` gives a pulled file the sync repository marks executable now states why it needs more than `0600` (gosec G302)'
+time: '2026-12-17T21:01:31.786983385Z'

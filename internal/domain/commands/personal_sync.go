@@ -762,6 +762,9 @@ func (s *PersonalSyncer) applyPulls(state *executionState) error {
 		return err
 	}
 	for _, file := range state.executables {
+		// The sync repository marks this file executable, so it has to stay runnable: an
+		// executable needs more than 0600, and privateExecutableMode (0700) is owner-only.
+		//nolint:gosec // G302: the least mode an executable can have, see above
 		if err := os.Chmod(file, privateExecutableMode); err != nil {
 			logger.Warnf("failed to mark %s executable: %v", file, err)
 		}
