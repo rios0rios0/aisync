@@ -84,7 +84,9 @@ with the build provenance policy in `controllers/self_update_attestation.go`:
 the signer workflow, which a test checks against
 `.github/workflows/default.yaml`, and the first release that publishes
 `attestation.jsonl`. `AISYNC_ATTESTATION` (`auto`, `require` or `skip`) sets
-what happens when `gh` cannot verify an update.
+what happens when `gh` cannot verify an update. The same test holds the
+`SIGNER_WORKFLOW` and `BUNDLED_SINCE` of `install.sh`, which verifies the
+archive it installs the same way, to that policy: change them together.
 
 When adding a new command, touch exactly these four locations:
 
