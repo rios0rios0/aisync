@@ -22,6 +22,24 @@ Exceptions are acceptable depending on the circumstances (critical bug fixes tha
 
 ## [Unreleased]
 
+## [2.3.0] - 2026-12-17
+
+### Added
+
+- added the `id-token: write` and `attestations: write` grants to the CI/CD workflow, so the shared Go binary pipeline attests the build provenance of each release's archives with GitHub artifact attestations, verifiable with `gh attestation verify <archive> --repo rios0rios0/aisync --signer-workflow rios0rios0/pipelines/.github/workflows/go-binary.yaml`
+- added the build provenance check to `self-update`: from `2.3.0` on, `aisync self-update` installs a release only once `gh attestation verify` proves that the Go binary workflow of `rios0rios0/pipelines` built it, from the `attestation.jsonl` of the release with no token, or through the GitHub API when `gh` holds one; `AISYNC_ATTESTATION` sets what happens when `gh` cannot verify it
+
+### Changed
+
+- changed the Go module `github.com/rios0rios0/cliforge` from `v0.5.6` to `v0.6.0`
+- changed the Go module `golang.org/x/crypto` from `v0.61.0` to `v0.62.0`
+- changed the Go modules `charm.land/bubbletea/v2` from `v2.3.0` to `v2.4.1` and `github.com/rios0rios0/cliforge` from `v0.5.5` to `v0.5.6`
+- changed the Go modules `github.com/charmbracelet/ultraviolet` from `v0.0.0-20261204153200-39a299002c94` to `v0.0.0-20261216112014-4a8c41abade1` and `github.com/go-git/go-git/v5` from `v5.19.4` to `v5.19.5`
+
+### Fixed
+
+- fixed `make lint`, which golangci-lint `2.16.0` (rios0rios0/pipelines#872) failed on unchanged code: the `0700` mode `aisync` gives a pulled file the sync repository marks executable now states why it needs more than `0600` (gosec G302)
+
 ## [2.2.1] - 2026-12-16
 
 ### Changed
