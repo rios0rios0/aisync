@@ -19,10 +19,6 @@ import (
 )
 
 const (
-	// postQuantumRecipientPrefix starts every post-quantum hybrid age
-	// recipient (ML-KEM-768 + X25519); any other "age1" recipient is a
-	// classic X25519 one.
-	postQuantumRecipientPrefix = "age1pq1"
 	// keptIdentityTimeFormat is the UTC time in the name a replaced identity
 	// is kept under, "<file>.old-<time>", the format the dotfiles use for the
 	// same file.
@@ -165,6 +161,9 @@ func (c *RekeyCommand) Execute(configPath, repoPath string, opts RekeyOptions) (
 			UpToDate:     true,
 		}, nil
 	}
+	if err = c.checkPostQuantumPolicy(keys); err != nil {
+		return nil, err
+	}
 
 	if err = c.gitRepo.Open(repoPath); err != nil {
 		return nil, fmt.Errorf("failed to open git repo: %w", err)
@@ -245,6 +244,21 @@ func (c *RekeyCommand) resolveKeys(config *entities.Config, opts RekeyOptions) (
 	return keys, nil
 }
 
+// checkPostQuantumPolicy refuses, before the clone is touched, a re-key the
+// post-quantum policy would stop midway: to a classic new key when the policy
+// refuses to encrypt to one, or from a classic old key when it refuses to
+// decrypt what is encrypted to one. Moving from a classic key to a
+// post-quantum one takes AGE_PQC_REQUIRED=ALLOW_ONLY_DECRYPT, which allows
+// exactly that.
+func (c *RekeyCommand) checkPostQuantumPolicy(keys *rekeyKeys) error {
+	newKind := entities.RecipientKind(keys.newRecipient)
+	if err := checkClassicEncryption(c.encryption, newKind, "the new key in "+keys.newPath); err != nil {
+		return err
+	}
+	subject := "the key the sync repo is encrypted to now, in " + keys.oldPath + ","
+	return checkIdentityDecrypts(c.encryption, subject, func() (string, error) { return keys.oldRecipient, nil })
+}
+
 // newRecipients returns the recipient list the repo moves to, new key first:
 // explicit when given, otherwise the configured list with the old key's
 // recipient replaced. age refuses to encrypt one file to both post-quantum
@@ -270,10 +284,10 @@ func (c *RekeyCommand) newRecipients(configured []string, keys *rekeyKeys, expli
 		recipients = append(recipients, recipient)
 	}
 
-	newKind := recipientKind(keys.newRecipient)
+	newKind := entities.RecipientKind(keys.newRecipient)
 	var otherKind []string
 	for _, recipient := range recipients[1:] {
-		if recipientKind(recipient) != newKind {
+		if entities.RecipientKind(recipient) != newKind {
 			otherKind = append(otherKind, recipient)
 		}
 	}
@@ -728,14 +742,6 @@ func syncsConversations(config *entities.Config) bool {
 		}
 	}
 	return false
-}
-
-// recipientKind names the kind of an age recipient.
-func recipientKind(recipient string) string {
-	if strings.HasPrefix(recipient, postQuantumRecipientPrefix) {
-		return "post-quantum"
-	}
-	return "classic"
 }
 
 // repoRelative returns name as a slash-separated path relative to repoPath,

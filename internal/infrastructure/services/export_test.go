@@ -9,6 +9,13 @@ import (
 	"github.com/rios0rios0/aisync/internal/domain/repositories"
 )
 
+// NewAgeEncryptionServiceUnderPolicy returns an AgeEncryptionService that
+// enforces the given AGE_PQC_REQUIRED value, whatever the environment holds,
+// so a test runs the same on a machine that exports one.
+func NewAgeEncryptionServiceUnderPolicy(value string) *AgeEncryptionService {
+	return &AgeEncryptionService{policyValue: func() string { return value }}
+}
+
 // MoveFile exposes moveFile for black-box testing.
 var MoveFile = moveFile //nolint:gochecknoglobals // test export for black-box testing
 

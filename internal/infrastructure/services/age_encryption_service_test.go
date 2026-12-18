@@ -10,31 +10,91 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/rios0rios0/aisync/internal/domain/entities"
 	services "github.com/rios0rios0/aisync/internal/infrastructure/services"
 )
 
-func TestAgeEncryptionService_GenerateKey_ShouldCreateFileAndReturnPublicKeyStartingWithAge1(t *testing.T) {
+func TestAgeEncryptionService_GenerateKey_ShouldMakePostQuantumKeyWhenAskedForOne(t *testing.T) {
 	t.Parallel()
 
 	// given
 	tmpDir := t.TempDir()
 	outputPath := filepath.Join(tmpDir, "keys", "identity.txt")
-	svc := services.NewAgeEncryptionService()
+	svc := services.NewAgeEncryptionServiceUnderPolicy("YES")
 
 	// when
-	publicKey, err := svc.GenerateKey(outputPath)
+	publicKey, err := svc.GenerateKey(outputPath, entities.PostQuantumKey)
 
 	// then
 	require.NoError(t, err)
-	assert.True(t, strings.HasPrefix(publicKey, "age1"), "public key should start with 'age1'")
+	assert.True(t, strings.HasPrefix(publicKey, "age1pq1"), "a post-quantum public key should start with 'age1pq1'")
 
-	_, statErr := os.Stat(outputPath)
+	info, statErr := os.Stat(outputPath)
 	require.NoError(t, statErr, "identity file should exist")
+	assert.Equal(t, os.FileMode(0o600), info.Mode().Perm())
 
 	content, readErr := os.ReadFile(outputPath)
 	require.NoError(t, readErr)
-	assert.Contains(t, string(content), "AGE-SECRET-KEY-")
-	assert.Contains(t, string(content), publicKey)
+	assert.Contains(t, string(content), "AGE-SECRET-KEY-PQ-1")
+	assert.Contains(t, string(content), "# public key: "+publicKey)
+}
+
+func TestAgeEncryptionService_GenerateKey_ShouldMakeClassicKeyWhenThePolicyAllowsOne(t *testing.T) {
+	t.Parallel()
+
+	for _, value := range []string{"", "ALLOW_INSECURE"} {
+		// given
+		outputPath := filepath.Join(t.TempDir(), "identity.txt")
+		svc := services.NewAgeEncryptionServiceUnderPolicy(value)
+
+		// when
+		publicKey, err := svc.GenerateKey(outputPath, entities.ClassicKey)
+
+		// then
+		require.NoError(t, err, value)
+		assert.True(t, strings.HasPrefix(publicKey, "age1"), value)
+		assert.False(t, strings.HasPrefix(publicKey, "age1pq1"), value)
+		content, readErr := os.ReadFile(outputPath)
+		require.NoError(t, readErr, value)
+		assert.Contains(t, string(content), "AGE-SECRET-KEY-1", value)
+		assert.Contains(t, string(content), "# public key: "+publicKey, value)
+	}
+}
+
+func TestAgeEncryptionService_GenerateKey_ShouldRefuseClassicKeyWhenThePolicyRefusesToEncryptToOne(t *testing.T) {
+	t.Parallel()
+
+	for _, value := range []string{"YES", "ALLOW_ONLY_DECRYPT"} {
+		// given
+		outputPath := filepath.Join(t.TempDir(), "identity.txt")
+		svc := services.NewAgeEncryptionServiceUnderPolicy(value)
+
+		// when
+		_, err := svc.GenerateKey(outputPath, entities.ClassicKey)
+
+		// then
+		require.Error(t, err, value)
+		assert.Contains(t, err.Error(), "refusing to generate a classic X25519 key", value)
+		assert.Contains(t, err.Error(), "AGE_PQC_REQUIRED="+value, value)
+		assert.Contains(t, err.Error(), "AGE_PQC_REQUIRED=ALLOW_INSECURE", value)
+		assert.NoFileExists(t, outputPath, value)
+	}
+}
+
+func TestAgeEncryptionService_GenerateKey_ShouldFailWhenThePolicyValueIsInvalid(t *testing.T) {
+	t.Parallel()
+
+	// given
+	outputPath := filepath.Join(t.TempDir(), "identity.txt")
+	svc := services.NewAgeEncryptionServiceUnderPolicy("yes")
+
+	// when
+	_, err := svc.GenerateKey(outputPath, entities.ClassicKey)
+
+	// then
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), `invalid AGE_PQC_REQUIRED value "yes"`)
+	assert.NoFileExists(t, outputPath)
 }
 
 func TestAgeEncryptionService_EncryptDecrypt_ShouldRoundtripSuccessfully(t *testing.T) {
@@ -45,7 +105,7 @@ func TestAgeEncryptionService_EncryptDecrypt_ShouldRoundtripSuccessfully(t *test
 	identityPath := filepath.Join(tmpDir, "identity.txt")
 	svc := services.NewAgeEncryptionService()
 
-	publicKey, err := svc.GenerateKey(identityPath)
+	publicKey, err := svc.GenerateKey(identityPath, entities.PostQuantumKey)
 	require.NoError(t, err)
 
 	plaintext := []byte("secret message for roundtrip test")
@@ -72,7 +132,7 @@ func TestAgeEncryptionService_ImportKey_ShouldValidateIdentityFormat(t *testing.
 	svc := services.NewAgeEncryptionService()
 
 	// Generate a valid identity first
-	_, err := svc.GenerateKey(sourcePath)
+	_, err := svc.GenerateKey(sourcePath, entities.PostQuantumKey)
 	require.NoError(t, err)
 
 	// when
@@ -113,7 +173,7 @@ func TestAgeEncryptionService_ExportPublicKey_ShouldReturnCorrectKey(t *testing.
 	identityPath := filepath.Join(tmpDir, "identity.txt")
 	svc := services.NewAgeEncryptionService()
 
-	expectedPubKey, err := svc.GenerateKey(identityPath)
+	expectedPubKey, err := svc.GenerateKey(identityPath, entities.PostQuantumKey)
 	require.NoError(t, err)
 
 	// when
@@ -134,7 +194,7 @@ func TestAgeEncryptionService_Decrypt_ShouldFailWithWrongKey(t *testing.T) {
 
 	// Generate first identity and encrypt with it
 	identity1Path := filepath.Join(tmpDir, "identity1.txt")
-	pubKey1, err := svc.GenerateKey(identity1Path)
+	pubKey1, err := svc.GenerateKey(identity1Path, entities.PostQuantumKey)
 	require.NoError(t, err)
 
 	plaintext := []byte("encrypted with identity 1")
@@ -143,7 +203,7 @@ func TestAgeEncryptionService_Decrypt_ShouldFailWithWrongKey(t *testing.T) {
 
 	// Generate a second, different identity
 	identity2Path := filepath.Join(tmpDir, "identity2.txt")
-	_, err = svc.GenerateKey(identity2Path)
+	_, err = svc.GenerateKey(identity2Path, entities.PostQuantumKey)
 	require.NoError(t, err)
 
 	// when
@@ -267,11 +327,11 @@ func TestAgeEncryptionService_Encrypt_ShouldSucceedWithMultipleRecipients(t *tes
 	svc := services.NewAgeEncryptionService()
 
 	id1Path := filepath.Join(tmpDir, "id1.txt")
-	pubKey1, err := svc.GenerateKey(id1Path)
+	pubKey1, err := svc.GenerateKey(id1Path, entities.PostQuantumKey)
 	require.NoError(t, err)
 
 	id2Path := filepath.Join(tmpDir, "id2.txt")
-	pubKey2, err := svc.GenerateKey(id2Path)
+	pubKey2, err := svc.GenerateKey(id2Path, entities.PostQuantumKey)
 	require.NoError(t, err)
 
 	plaintext := []byte("multi-recipient test")
@@ -333,8 +393,8 @@ func TestAgeEncryptionService_Encrypt_ShouldFailWhenMixingPostQuantumAndClassicR
 
 	// given
 	_, identity := writeHybridIdentity(t)
-	svc := services.NewAgeEncryptionService()
-	classicKey, err := svc.GenerateKey(filepath.Join(t.TempDir(), "identity.txt"))
+	svc := services.NewAgeEncryptionServiceUnderPolicy("ALLOW_INSECURE")
+	classicKey, err := svc.GenerateKey(filepath.Join(t.TempDir(), "identity.txt"), entities.ClassicKey)
 	require.NoError(t, err)
 
 	// when
@@ -372,4 +432,205 @@ func writeHybridIdentity(t *testing.T) (string, *age.HybridIdentity) {
 	require.NoError(t, os.WriteFile(identityPath, []byte(content), 0600))
 
 	return identityPath, identity
+}
+
+// classicIdentity writes a classic X25519 identity and returns its path and
+// recipient.
+func classicIdentity(t *testing.T) (string, string) {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "classic.txt")
+	recipient, err := services.NewAgeEncryptionServiceUnderPolicy("ALLOW_INSECURE").
+		GenerateKey(path, entities.ClassicKey)
+	require.NoError(t, err)
+	return path, recipient
+}
+
+func TestAgeEncryptionService_Encrypt_ShouldRefuseClassicRecipientWhenThePolicyRefusesToEncryptToOne(t *testing.T) {
+	t.Parallel()
+
+	for _, value := range []string{"YES", "ALLOW_ONLY_DECRYPT"} {
+		// given
+		_, recipient := classicIdentity(t)
+		svc := services.NewAgeEncryptionServiceUnderPolicy(value)
+
+		// when
+		_, err := svc.Encrypt([]byte("data"), []string{recipient})
+
+		// then
+		require.Error(t, err, value)
+		assert.Contains(t, err.Error(), "refusing to encrypt to recipients that are not post-quantum", value)
+		assert.Contains(t, err.Error(), recipient, value)
+		assert.Contains(t, err.Error(), "https://age-encryption.org/pq-warning", value)
+		assert.Contains(t, err.Error(), "force anyway with AGE_PQC_REQUIRED=ALLOW_INSECURE", value)
+	}
+}
+
+func TestAgeEncryptionService_Encrypt_ShouldEncryptToClassicRecipientWhenThePolicyAllowsIt(t *testing.T) {
+	t.Parallel()
+
+	for _, value := range []string{"", "ALLOW_INSECURE"} {
+		// given
+		identityPath, recipient := classicIdentity(t)
+		svc := services.NewAgeEncryptionServiceUnderPolicy(value)
+
+		// when
+		ciphertext, err := svc.Encrypt([]byte("data"), []string{recipient})
+
+		// then
+		require.NoError(t, err, value)
+		plaintext, decErr := svc.Decrypt(ciphertext, identityPath)
+		require.NoError(t, decErr, value)
+		assert.Equal(t, []byte("data"), plaintext, value)
+	}
+}
+
+func TestAgeEncryptionService_EncryptDecrypt_ShouldRoundtripWithPostQuantumKeyWhenThePolicyIsYes(t *testing.T) {
+	t.Parallel()
+
+	// given
+	identityPath, identity := writeHybridIdentity(t)
+	svc := services.NewAgeEncryptionServiceUnderPolicy("YES")
+
+	// when
+	ciphertext, encErr := svc.Encrypt([]byte("data"), []string{identity.Recipient().String()})
+	require.NoError(t, encErr)
+	plaintext, decErr := svc.Decrypt(ciphertext, identityPath)
+
+	// then
+	require.NoError(t, decErr)
+	assert.Equal(t, []byte("data"), plaintext)
+}
+
+func TestAgeEncryptionService_Decrypt_ShouldRefuseClassicFileWhenThePolicyIsYes(t *testing.T) {
+	t.Parallel()
+
+	// given
+	identityPath, recipient := classicIdentity(t)
+	ciphertext, err := services.NewAgeEncryptionServiceUnderPolicy("ALLOW_INSECURE").
+		Encrypt([]byte("data"), []string{recipient})
+	require.NoError(t, err)
+	svc := services.NewAgeEncryptionServiceUnderPolicy("YES")
+
+	// when
+	_, decErr := svc.Decrypt(ciphertext, identityPath)
+
+	// then
+	require.Error(t, decErr)
+	assert.Contains(t, decErr.Error(), "refusing to decrypt a file that is not encrypted to post-quantum recipients")
+	assert.Contains(t, decErr.Error(), "X25519 (ECC)")
+	assert.Contains(t, decErr.Error(), "force anyway with AGE_PQC_REQUIRED=ALLOW_ONLY_DECRYPT")
+}
+
+func TestAgeEncryptionService_Decrypt_ShouldRefuseClassicFileWhateverTheIdentityWhenThePolicyIsYes(t *testing.T) {
+	t.Parallel()
+
+	// given
+	_, recipient := classicIdentity(t)
+	identityPath, _ := writeHybridIdentity(t)
+	ciphertext, err := services.NewAgeEncryptionServiceUnderPolicy("").Encrypt([]byte("data"), []string{recipient})
+	require.NoError(t, err)
+	svc := services.NewAgeEncryptionServiceUnderPolicy("YES")
+
+	// when
+	_, decErr := svc.Decrypt(ciphertext, identityPath)
+
+	// then
+	require.Error(t, decErr)
+	assert.Contains(t, decErr.Error(), "refusing to decrypt a file that is not encrypted to post-quantum recipients")
+}
+
+func TestAgeEncryptionService_Decrypt_ShouldDecryptClassicFileWhenThePolicyIsAllowOnlyDecrypt(t *testing.T) {
+	t.Parallel()
+
+	// given
+	identityPath, recipient := classicIdentity(t)
+	ciphertext, err := services.NewAgeEncryptionServiceUnderPolicy("ALLOW_INSECURE").
+		Encrypt([]byte("data"), []string{recipient})
+	require.NoError(t, err)
+	svc := services.NewAgeEncryptionServiceUnderPolicy("ALLOW_ONLY_DECRYPT")
+
+	// when
+	plaintext, decErr := svc.Decrypt(ciphertext, identityPath)
+
+	// then
+	require.NoError(t, decErr)
+	assert.Equal(t, []byte("data"), plaintext)
+}
+
+func TestAgeEncryptionService_EncryptDecrypt_ShouldFailWhenThePolicyValueIsInvalid(t *testing.T) {
+	t.Parallel()
+
+	// given
+	identityPath, identity := writeHybridIdentity(t)
+	ciphertext, err := services.NewAgeEncryptionServiceUnderPolicy("").
+		Encrypt([]byte("data"), []string{identity.Recipient().String()})
+	require.NoError(t, err)
+	svc := services.NewAgeEncryptionServiceUnderPolicy("NO")
+
+	// when
+	_, encErr := svc.Encrypt([]byte("data"), []string{identity.Recipient().String()})
+	_, decErr := svc.Decrypt(ciphertext, identityPath)
+
+	// then
+	require.Error(t, encErr)
+	assert.Contains(t, encErr.Error(), `invalid AGE_PQC_REQUIRED value "NO"`)
+	require.Error(t, decErr)
+	assert.Contains(t, decErr.Error(), `invalid AGE_PQC_REQUIRED value "NO"`)
+}
+
+func TestAgeEncryptionService_ExportPublicKeyContent(t *testing.T) {
+	t.Parallel()
+
+	t.Run("should return the recipient of an identity of either kind", func(t *testing.T) {
+		t.Parallel()
+		// given
+		hybridPath, hybrid := writeHybridIdentity(t)
+		classicPath, classicRecipient := classicIdentity(t)
+		svc := services.NewAgeEncryptionService()
+		want := map[string]string{hybridPath: hybrid.Recipient().String(), classicPath: classicRecipient}
+
+		for path, recipient := range want {
+			content, err := os.ReadFile(path)
+			require.NoError(t, err)
+
+			// when
+			publicKey, exportErr := svc.ExportPublicKeyContent(content)
+
+			// then
+			require.NoError(t, exportErr)
+			assert.Equal(t, recipient, publicKey)
+		}
+	})
+
+	t.Run("should fail when the content holds no identity", func(t *testing.T) {
+		t.Parallel()
+		// given
+		svc := services.NewAgeEncryptionService()
+
+		// when
+		_, err := svc.ExportPublicKeyContent([]byte("not an identity"))
+
+		// then
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "failed to parse age identity")
+	})
+}
+
+// TestAgeEncryptionService_PostQuantumPolicy_ShouldReadTheEnvironmentAtEveryCall is not
+// parallel: it sets AGE_PQC_REQUIRED with t.Setenv.
+func TestAgeEncryptionService_PostQuantumPolicy_ShouldReadTheEnvironmentAtEveryCall(t *testing.T) {
+	// given
+	svc := services.NewAgeEncryptionService()
+	t.Setenv("AGE_PQC_REQUIRED", "ALLOW_ONLY_DECRYPT")
+
+	// when
+	first, firstErr := svc.PostQuantumPolicy()
+	t.Setenv("AGE_PQC_REQUIRED", "")
+	second, secondErr := svc.PostQuantumPolicy()
+
+	// then
+	require.NoError(t, firstErr)
+	assert.Equal(t, entities.PostQuantumAllowOnlyDecrypt, first)
+	require.NoError(t, secondErr)
+	assert.Equal(t, entities.PostQuantumAllowInsecure, second)
 }

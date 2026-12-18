@@ -150,6 +150,19 @@ lives behind the `OpSecretRepository` port
 (`repositories/op_cli_secret_repository.go`); the domain layer never shells
 out directly.
 
+`generate`, and `init` for a new repo, make a post-quantum hybrid key
+(`age.GenerateHybridIdentity`, an `age1pq1...` recipient) unless `--classic`
+asks for X25519. age cannot encrypt one file to both kinds, so every path that
+adds a recipient refuses one of the other kind than `encryption.recipients`
+holds, before it writes (`commands/key_checks.go`). `AGE_PQC_REQUIRED` is
+enforced as the age 1.4.0 command does (`entities.PostQuantumPolicy`): by
+`AgeEncryptionService` at every encrypt, decrypt and classic key generation,
+and by the commands before they write. `ALLOW_ONLY_DECRYPT` and `YES` refuse
+classic recipients and keys; `YES` also refuses to decrypt a file with a
+classic recipient stanza. Tests never read the developer's
+`AGE_PQC_REQUIRED`: they fix it with
+`services.NewAgeEncryptionServiceUnderPolicy` or a double's `Policy`.
+
 `aisync key rekey --new-key <file>` moves the sync repo to another key:
 every `.age` file outside `.git` and `.aisync` is re-encrypted to the new
 recipients, bundles are renamed to the hash the new identity gives them,

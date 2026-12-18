@@ -174,15 +174,22 @@ func NewInitCommand(
 // Execute initializes a new aifiles repo at the given path. If a GitHub username
 // is provided, it clones <user>/aifiles from GitHub. If a remoteURL is provided,
 // it clones from that URL. Otherwise it creates a fresh local repo. The keyPath
-// parameter allows importing an existing age identity during clone.
-func (c *InitCommand) Execute(repoPath, githubUser, remoteURL, keyPath string) error {
+// parameter allows importing an existing age identity during clone. kind is the
+// kind of age key a fresh repo makes when this device has none; a clone makes
+// no key, since it is encrypted to the recipients its config.yaml lists, so it
+// refuses [entities.ClassicKey].
+func (c *InitCommand) Execute(repoPath, githubUser, remoteURL, keyPath string, kind entities.KeyKind) error {
 	cloneURL := c.resolveCloneURL(githubUser, remoteURL)
 
 	if cloneURL != "" {
+		if kind == entities.ClassicKey {
+			return errors.New("--classic applies only to a new sync repo: a clone makes no key, " +
+				"and is encrypted to the recipients its config.yaml lists")
+		}
 		return c.executeClone(repoPath, cloneURL, keyPath)
 	}
 
-	return c.executeCreate(repoPath)
+	return c.executeCreate(repoPath, kind)
 }
 
 // resolveCloneURL determines the Git clone URL from the provided arguments.
@@ -205,6 +212,14 @@ func (c *InitCommand) resolveCloneURL(githubUser, remoteURL string) string {
 // the age identity is imported automatically from 1Password.
 func (c *InitCommand) executeClone(repoPath, cloneURL, keyPath string) error {
 	keyPath = c.resolveKeyPath(keyPath)
+
+	if keyPath != "" {
+		subject := "the key in " + keyPath
+		recipientOf := func() (string, error) { return c.encryptionService.ExportPublicKey(keyPath) }
+		if err := checkIdentityDecrypts(c.encryptionService, subject, recipientOf); err != nil {
+			return err
+		}
+	}
 
 	logger.Infof("cloning aifiles repo from %s into %s", cloneURL, repoPath)
 
@@ -344,6 +359,12 @@ func (c *InitCommand) importFromOpIfConfigured(repoPath string) error {
 	content, err := c.opSecretRepo.GetIdentity(vault, item)
 	if err != nil {
 		return fmt.Errorf("1Password lookup failed for item %q: %w", item, err)
+	}
+
+	subject := fmt.Sprintf("the key in 1Password item %q", item)
+	recipientOf := func() (string, error) { return c.encryptionService.ExportPublicKeyContent([]byte(content)) }
+	if checkErr := checkIdentityDecrypts(c.encryptionService, subject, recipientOf); checkErr != nil {
+		return checkErr
 	}
 
 	if mkErr := os.MkdirAll(filepath.Dir(identityPath), 0700); mkErr != nil {
@@ -486,8 +507,9 @@ func (c *InitCommand) ensureStateExists(repoPath string) error {
 }
 
 // executeCreate scaffolds a brand-new aifiles repository with default config,
-// directory structure, and an initialised Git repo.
-func (c *InitCommand) executeCreate(repoPath string) error {
+// directory structure, and an initialised Git repo. When this device has no age
+// identity yet, it makes one of the given kind.
+func (c *InitCommand) executeCreate(repoPath string, kind entities.KeyKind) error {
 	configPath := filepath.Join(repoPath, "config.yaml")
 	if c.configRepo.Exists(configPath) {
 		return fmt.Errorf("aifiles repo already exists at %s", repoPath)
@@ -516,7 +538,7 @@ func (c *InitCommand) executeCreate(repoPath string) error {
 	// Save eliminates the interrupt window where the repo could otherwise
 	// land with `recipients: []` on disk and silently push plaintext secrets
 	// on the next `aisync push`.
-	if err := c.ensureAgeKeyAndRecipient(config); err != nil {
+	if err := c.ensureAgeKeyAndRecipient(config, kind); err != nil {
 		return err
 	}
 
@@ -706,54 +728,81 @@ func (c *InitCommand) buildDefaultConfig() *entities.Config {
 //
 // There are two cases:
 //
-//  1. The identity file does not exist — generate a new keypair and set
-//     config.Encryption.Recipients to the new public key.
+//  1. The identity file does not exist — generate a new keypair of the given
+//     kind and set config.Encryption.Recipients to the new public key.
 //  2. The identity file already exists (e.g. carried over from a previous
 //     aisync install, imported from 1Password, or shared across repos) —
 //     derive the public key via [repositories.EncryptionService.ExportPublicKey]
-//     and append it to the recipient list if it is not already there.
+//     and append it to the recipient list if it is not already there, whatever
+//     its kind.
 //
 // Before this change, case 2 silently left Recipients empty, which caused
 // `aisync push` to skip encryption entirely and commit memories /
 // settings.local.json as plaintext.
-func (c *InitCommand) ensureAgeKeyAndRecipient(config *entities.Config) error {
+//
+// In both cases a classic key is refused when the post-quantum policy refuses
+// to encrypt to one, before anything is written.
+func (c *InitCommand) ensureAgeKeyAndRecipient(config *entities.Config, kind entities.KeyKind) error {
 	identityPath := ExpandHome(config.Encryption.Identity)
 
 	if _, statErr := os.Stat(identityPath); os.IsNotExist(statErr) {
-		return c.generateAndRegisterNewKey(identityPath, config)
+		return c.generateAndRegisterNewKey(identityPath, config, kind)
 	} else if statErr != nil {
 		return fmt.Errorf("failed to stat identity file %s: %w", identityPath, statErr)
 	}
 
-	return c.registerExistingKey(identityPath, config)
+	return c.registerExistingKey(identityPath, config, kind)
 }
 
-// generateAndRegisterNewKey creates a fresh age keypair at identityPath and
-// sets the new public key as the sole recipient on the given config struct.
-// It mutates config in memory only; the caller is expected to persist it.
-func (c *InitCommand) generateAndRegisterNewKey(identityPath string, config *entities.Config) error {
+// generateAndRegisterNewKey creates a fresh age keypair of the given kind at
+// identityPath and sets the new public key as the sole recipient on the given
+// config struct. It mutates config in memory only; the caller is expected to
+// persist it.
+func (c *InitCommand) generateAndRegisterNewKey(
+	identityPath string,
+	config *entities.Config,
+	kind entities.KeyKind,
+) error {
+	if err := checkNewRecipient(c.encryptionService, config.Encryption.Recipients, kind, "the new key"); err != nil {
+		return err
+	}
+	if kind == entities.ClassicKey {
+		logger.Warn("making a classic X25519 key: a future quantum computer could decrypt what is encrypted to it")
+	}
+
 	if err := os.MkdirAll(filepath.Dir(identityPath), 0700); err != nil {
 		return fmt.Errorf("failed to create identity directory: %w", err)
 	}
 
-	publicKey, genErr := c.encryptionService.GenerateKey(identityPath)
+	publicKey, genErr := c.encryptionService.GenerateKey(identityPath, kind)
 	if genErr != nil {
 		return fmt.Errorf("failed to generate age key: %w", genErr)
 	}
 
 	config.Encryption.Recipients = []string{publicKey}
-	logger.Infof("generated age key pair at %s", identityPath)
+	logger.Infof("generated %s age key pair at %s", kind, identityPath)
 	return nil
 }
 
 // registerExistingKey derives the public key from an existing identity file
 // and appends it to the recipient list on the given config struct if it is
 // not already present. It mutates config in memory only; the caller is
-// expected to persist it.
-func (c *InitCommand) registerExistingKey(identityPath string, config *entities.Config) error {
+// expected to persist it. The identity is kept whatever its kind: kind, the
+// kind asked for, only names a key to make.
+func (c *InitCommand) registerExistingKey(identityPath string, config *entities.Config, kind entities.KeyKind) error {
 	publicKey, err := c.encryptionService.ExportPublicKey(identityPath)
 	if err != nil {
 		return fmt.Errorf("failed to derive public key from existing identity %s: %w", identityPath, err)
+	}
+
+	existingKind := entities.RecipientKind(publicKey)
+	subject := "the existing key at " + identityPath
+	if err = checkNewRecipient(c.encryptionService, config.Encryption.Recipients, existingKind, subject); err != nil {
+		return fmt.Errorf("%w; or move it aside, and init makes a post-quantum key", err)
+	}
+	if existingKind != kind {
+		logger.Warnf("reusing the %s key at %s rather than making a %s one: move it aside to make one", existingKind,
+			identityPath, kind)
 	}
 
 	if slices.Contains(config.Encryption.Recipients, publicKey) {
