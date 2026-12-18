@@ -36,7 +36,7 @@ func TestInitCommand_Execute(t *testing.T) {
 		cmd := commands.NewInitCommand(configRepo, stateRepo, toolDetector, gitRepo, encryptionService, nil, nil)
 
 		// when
-		err := cmd.Execute(repoPath, "testuser", "", "")
+		err := cmd.Execute(repoPath, "testuser", "", "", entities.PostQuantumKey)
 
 		// then
 		require.NoError(t, err)
@@ -66,7 +66,7 @@ func TestInitCommand_Execute(t *testing.T) {
 		cmd := commands.NewInitCommand(configRepo, stateRepo, toolDetector, gitRepo, encryptionService, nil, nil)
 
 		// when
-		err := cmd.Execute(repoPath, "", "https://github.com/user/aifiles.git", "")
+		err := cmd.Execute(repoPath, "", "https://github.com/user/aifiles.git", "", entities.PostQuantumKey)
 
 		// then
 		require.NoError(t, err)
@@ -90,7 +90,7 @@ func TestInitCommand_Execute(t *testing.T) {
 		cmd := commands.NewInitCommand(configRepo, stateRepo, toolDetector, gitRepo, encryptionService, nil, nil)
 
 		// when
-		err := cmd.Execute(repoPath, "", "", "")
+		err := cmd.Execute(repoPath, "", "", "", entities.PostQuantumKey)
 
 		// then
 		require.Error(t, err)
@@ -113,7 +113,7 @@ func TestInitCommand_Execute(t *testing.T) {
 		cmd := commands.NewInitCommand(configRepo, stateRepo, toolDetector, gitRepo, encryptionService, nil, nil)
 
 		// when
-		err := cmd.Execute(repoPath, "testuser", "", "")
+		err := cmd.Execute(repoPath, "testuser", "", "", entities.PostQuantumKey)
 
 		// then
 		require.Error(t, err)
@@ -144,7 +144,7 @@ func TestInitCommand_Execute(t *testing.T) {
 		require.NoError(t, os.WriteFile(sourceKeyPath, []byte("AGE-SECRET-KEY-TEST"), 0600))
 
 		// when
-		err := cmd.Execute(repoPath, "testuser", "", sourceKeyPath)
+		err := cmd.Execute(repoPath, "testuser", "", sourceKeyPath, entities.PostQuantumKey)
 
 		// then
 		require.NoError(t, err)
@@ -182,7 +182,7 @@ func TestInitCommand_Execute(t *testing.T) {
 		)
 
 		// when
-		err := cmd.Execute(repoPath, "testuser", "", "/tmp/key.txt")
+		err := cmd.Execute(repoPath, "testuser", "", "/tmp/key.txt", entities.PostQuantumKey)
 
 		// then
 		require.Error(t, err)
@@ -215,7 +215,7 @@ func TestInitCommand_Execute(t *testing.T) {
 		cmd := commands.NewInitCommand(configRepo, stateRepo, toolDetector, gitRepo, encryptionService, nil, nil)
 
 		// when
-		err := cmd.Execute(repoPath, "testuser", "", "")
+		err := cmd.Execute(repoPath, "testuser", "", "", entities.PostQuantumKey)
 
 		// then
 		require.NoError(t, err)
@@ -254,7 +254,7 @@ func TestInitCommand_Execute(t *testing.T) {
 			cmd := commands.NewInitCommand(configRepo, stateRepo, toolDetector, gitRepo, encryptionService, nil, nil)
 
 			// when
-			err := cmd.Execute(repoPath, "testuser", "", "")
+			err := cmd.Execute(repoPath, "testuser", "", "", entities.PostQuantumKey)
 
 			// then
 			require.NoError(t, err)
@@ -297,7 +297,7 @@ func TestInitCommand_Execute(t *testing.T) {
 		)
 
 		// when
-		err := cmd.Execute(repoPath, "testuser", "https://custom.git/repo.git", "")
+		err := cmd.Execute(repoPath, "testuser", "https://custom.git/repo.git", "", entities.PostQuantumKey)
 
 		// then
 		require.NoError(t, err)
@@ -434,7 +434,7 @@ func TestInitCommand_Execute(t *testing.T) {
 		)
 
 		// when
-		err := cmd.Execute(repoPath, "", bareURL, "")
+		err := cmd.Execute(repoPath, "", bareURL, "", entities.PostQuantumKey)
 
 		// then
 		require.NoError(t, err)
@@ -483,7 +483,7 @@ func TestInitCommand_Execute(t *testing.T) {
 		)
 
 		// when
-		err := cmd.Execute(repoPath, "", bareURL, "")
+		err := cmd.Execute(repoPath, "", bareURL, "", entities.PostQuantumKey)
 
 		// then
 		require.NoError(t, err,
@@ -513,7 +513,7 @@ func TestInitCommand_Execute(t *testing.T) {
 		)
 
 		// when
-		err := cmd.Execute(repoPath, "", "git@github.com:user/aifiles.git", "")
+		err := cmd.Execute(repoPath, "", "git@github.com:user/aifiles.git", "", entities.PostQuantumKey)
 
 		// then
 		require.Error(t, err)
@@ -558,7 +558,7 @@ func TestInitCommand_Execute(t *testing.T) {
 		)
 
 		// when
-		err := cmd.Execute(repoPath, "", bareURL, "")
+		err := cmd.Execute(repoPath, "", bareURL, "", entities.PostQuantumKey)
 
 		// then
 		require.NoError(t, err, "the alias retry must still fire even when ResolveAliases reports a read error")
@@ -604,7 +604,7 @@ func TestInitCommand_Execute_WithHomeDirectory(t *testing.T) {
 		cmd := commands.NewInitCommand(configRepo, stateRepo, toolDetector, gitRepo, encryptionService, nil, nil)
 
 		// when
-		err := cmd.Execute(repoPath, "", "", "")
+		err := cmd.Execute(repoPath, "", "", "", entities.PostQuantumKey)
 
 		// then
 		require.NoError(t, err)
@@ -663,7 +663,7 @@ func TestInitCommand_Execute_WithHomeDirectory(t *testing.T) {
 		cmd := commands.NewInitCommand(configRepo, stateRepo, toolDetector, gitRepo, encryptionService, nil, nil)
 
 		// when
-		err := cmd.Execute(repoPath, "", "", "")
+		err := cmd.Execute(repoPath, "", "", "", entities.PostQuantumKey)
 
 		// then
 		require.NoError(t, err)
@@ -696,7 +696,7 @@ func TestInitCommand_Execute_WithHomeDirectory(t *testing.T) {
 		cmd := commands.NewInitCommand(configRepo, stateRepo, toolDetector, gitRepo, encryptionService, nil, nil)
 
 		// when
-		err := cmd.Execute(repoPath, "", "", "")
+		err := cmd.Execute(repoPath, "", "", "", entities.PostQuantumKey)
 
 		// then
 		require.Error(t, err)
@@ -728,7 +728,7 @@ func TestInitCommand_Execute_WithHomeDirectory(t *testing.T) {
 		cmd := commands.NewInitCommand(configRepo, stateRepo, toolDetector, gitRepo, encryptionService, nil, nil)
 
 		// when
-		err := cmd.Execute(repoPath, "", "", "")
+		err := cmd.Execute(repoPath, "", "", "", entities.PostQuantumKey)
 
 		// then
 		require.Error(t, err)
@@ -755,7 +755,7 @@ func TestInitCommand_Execute_WithHomeDirectory(t *testing.T) {
 		cmd := commands.NewInitCommand(configRepo, stateRepo, toolDetector, gitRepo, encryptionService, nil, nil)
 
 		// when
-		err := cmd.Execute(repoPath, "", "", "")
+		err := cmd.Execute(repoPath, "", "", "", entities.PostQuantumKey)
 
 		// then
 		require.NoError(t, err)
@@ -850,7 +850,7 @@ func TestInitCommand_Execute_WithHomeDirectory(t *testing.T) {
 		cmd := commands.NewInitCommand(configRepo, stateRepo, toolDetector, gitRepo, encryptionService, nil, nil)
 
 		// when
-		err := cmd.Execute(repoPath, "", "", "")
+		err := cmd.Execute(repoPath, "", "", "", entities.PostQuantumKey)
 
 		// then
 		require.NoError(t, err)
@@ -902,7 +902,7 @@ func TestInitCommand_Execute_WithHomeDirectory(t *testing.T) {
 			)
 
 			// when
-			err := cmd.Execute(repoPath, "", "https://github.com/user/aifiles.git", "")
+			err := cmd.Execute(repoPath, "", "https://github.com/user/aifiles.git", "", entities.PostQuantumKey)
 
 			// then
 			require.NoError(t, err)
@@ -957,7 +957,7 @@ func TestInitCommand_Execute_WithHomeDirectory(t *testing.T) {
 		)
 
 		// when
-		err := cmd.Execute(repoPath, "", "https://github.com/user/aifiles.git", "")
+		err := cmd.Execute(repoPath, "", "https://github.com/user/aifiles.git", "", entities.PostQuantumKey)
 
 		// then
 		require.NoError(t, err)
@@ -1007,7 +1007,7 @@ func TestInitCommand_Execute_WithHomeDirectory(t *testing.T) {
 		)
 
 		// when
-		err := cmd.Execute(repoPath, "", "https://github.com/user/aifiles.git", sourceKeyPath)
+		err := cmd.Execute(repoPath, "", "https://github.com/user/aifiles.git", sourceKeyPath, entities.PostQuantumKey)
 
 		// then
 		require.NoError(t, err)
@@ -1016,4 +1016,230 @@ func TestInitCommand_Execute_WithHomeDirectory(t *testing.T) {
 		assert.Equal(t, 0, opSecretRepo.GetIdentityCalls,
 			"1Password lookup must not run when --key is provided")
 	})
+}
+
+func TestInitCommand_Execute_KeyKindOnClone(t *testing.T) {
+	t.Parallel()
+
+	newCommand := func(gitRepo *doubles.MockGitRepository, encryptionService *doubles.MockEncryptionService,
+		identityPath string,
+	) *commands.InitCommand {
+		configRepo := &doubles.MockConfigRepository{Config: &entities.Config{
+			Encryption: entities.EncryptionConfig{Identity: identityPath},
+		}}
+		return commands.NewInitCommand(configRepo, &doubles.MockStateRepository{}, &doubles.MockToolDetector{},
+			gitRepo, encryptionService, nil, nil)
+	}
+
+	t.Run("should refuse --classic before cloning, since a clone makes no key", func(t *testing.T) {
+		t.Parallel()
+		// given
+		tmpDir := t.TempDir()
+		gitRepo := &doubles.MockGitRepository{}
+		cmd := newCommand(gitRepo, &doubles.MockEncryptionService{}, filepath.Join(tmpDir, "key.txt"))
+
+		// when
+		err := cmd.Execute(filepath.Join(tmpDir, "aifiles"), "testuser", "", "", entities.ClassicKey)
+
+		// then
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "--classic applies only to a new sync repo")
+		assert.Equal(t, 0, gitRepo.CloneCalls)
+	})
+
+	t.Run("should refuse a classic --key under YES before cloning", func(t *testing.T) {
+		t.Parallel()
+		// given
+		tmpDir := t.TempDir()
+		gitRepo := &doubles.MockGitRepository{}
+		encryptionService := &doubles.MockEncryptionService{
+			ExportedPublicKey: "age1classic",
+			Policy:            entities.PostQuantumRequired,
+		}
+		cmd := newCommand(gitRepo, encryptionService, filepath.Join(tmpDir, "key.txt"))
+		keyPath := filepath.Join(tmpDir, "source-key.txt")
+
+		// when
+		err := cmd.Execute(filepath.Join(tmpDir, "aifiles"), "testuser", "", keyPath, entities.PostQuantumKey)
+
+		// then
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "the key in "+keyPath+" is a classic X25519 key")
+		assert.Contains(t, err.Error(), "AGE_PQC_REQUIRED=ALLOW_ONLY_DECRYPT")
+		assert.Equal(t, keyPath, encryptionService.ExportIdentityPath)
+		assert.Equal(t, 0, gitRepo.CloneCalls)
+		assert.Equal(t, 0, encryptionService.ImportCalls)
+	})
+
+	t.Run("should import a classic --key under ALLOW_ONLY_DECRYPT, which still decrypts classic files",
+		func(t *testing.T) {
+			t.Parallel()
+			// given
+			tmpDir := t.TempDir()
+			gitRepo := &doubles.MockGitRepository{}
+			encryptionService := &doubles.MockEncryptionService{
+				ExportedPublicKey: "age1classic",
+				Policy:            entities.PostQuantumAllowOnlyDecrypt,
+			}
+			cmd := newCommand(gitRepo, encryptionService, filepath.Join(tmpDir, "key.txt"))
+
+			// when
+			err := cmd.Execute(filepath.Join(tmpDir, "aifiles"), "testuser", "", filepath.Join(tmpDir, "source.txt"),
+				entities.PostQuantumKey)
+
+			// then
+			require.NoError(t, err)
+			assert.Equal(t, 1, gitRepo.CloneCalls)
+			assert.Equal(t, 1, encryptionService.ImportCalls)
+		})
+
+	t.Run("should import a post-quantum --key under YES", func(t *testing.T) {
+		t.Parallel()
+		// given
+		tmpDir := t.TempDir()
+		gitRepo := &doubles.MockGitRepository{}
+		encryptionService := &doubles.MockEncryptionService{
+			ExportedPublicKey: "age1pq1device",
+			Policy:            entities.PostQuantumRequired,
+		}
+		cmd := newCommand(gitRepo, encryptionService, filepath.Join(tmpDir, "key.txt"))
+
+		// when
+		err := cmd.Execute(filepath.Join(tmpDir, "aifiles"), "testuser", "", filepath.Join(tmpDir, "source.txt"),
+			entities.PostQuantumKey)
+
+		// then
+		require.NoError(t, err)
+		assert.Equal(t, 1, gitRepo.CloneCalls)
+		assert.Equal(t, 1, encryptionService.ImportCalls)
+	})
+
+	t.Run("should leave a classic 1Password key unwritten under YES and still clone", func(t *testing.T) {
+		t.Parallel()
+		// given
+		tmpDir := t.TempDir()
+		configRepo := &doubles.MockConfigRepository{Config: &entities.Config{
+			Encryption: entities.EncryptionConfig{
+				Identity: filepath.Join(tmpDir, "key.txt"),
+				Op:       &entities.OpConfig{Enabled: true, Vault: "Personal"},
+			},
+		}}
+		gitRepo := &doubles.MockGitRepository{}
+		encryptionService := &doubles.MockEncryptionService{
+			ExportedPublicKey: "age1classic",
+			Policy:            entities.PostQuantumRequired,
+		}
+		opSecretRepo := &doubles.MockOpSecretRepository{Identity: "fixture-identity-placeholder"}
+		cmd := commands.NewInitCommand(configRepo, &doubles.MockStateRepository{}, &doubles.MockToolDetector{},
+			gitRepo, encryptionService, opSecretRepo, nil)
+
+		// when
+		err := cmd.Execute(filepath.Join(tmpDir, "aifiles"), "", "https://github.com/user/aifiles.git", "",
+			entities.PostQuantumKey)
+
+		// then
+		require.NoError(t, err, "a failed 1Password import only warns, as before")
+		assert.Equal(t, 1, gitRepo.CloneCalls)
+		assert.Equal(t, 1, opSecretRepo.GetIdentityCalls)
+		assert.Equal(t, 1, encryptionService.ExportContentCalls)
+		assert.Equal(t, 0, encryptionService.ImportContentCalls)
+		assert.NoFileExists(t, filepath.Join(tmpDir, "key.txt"))
+	})
+}
+
+// TestInitCommand_Execute_KeyKindWithHomeDirectory holds the key-kind scenarios of a
+// new repo, whose identity path resolves under HOME, set with t.Setenv, so they run
+// sequentially.
+func TestInitCommand_Execute_KeyKindWithHomeDirectory(t *testing.T) {
+	newCommand := func(configRepo *doubles.MockConfigRepository, gitRepo *doubles.MockGitRepository,
+		encryptionService *doubles.MockEncryptionService,
+	) *commands.InitCommand {
+		return commands.NewInitCommand(configRepo, &doubles.MockStateRepository{}, &doubles.MockToolDetector{},
+			gitRepo, encryptionService, nil, nil)
+	}
+
+	t.Run("should make a post-quantum key for a new repo by default", func(t *testing.T) {
+		// given
+		tmpDir := t.TempDir()
+		t.Setenv("HOME", tmpDir)
+		configRepo := &doubles.MockConfigRepository{}
+		encryptionService := &doubles.MockEncryptionService{GeneratedPublicKey: "age1pq1generated"}
+		cmd := newCommand(configRepo, &doubles.MockGitRepository{}, encryptionService)
+
+		// when
+		err := cmd.Execute(filepath.Join(tmpDir, "aifiles"), "", "", "", entities.PostQuantumKey)
+
+		// then
+		require.NoError(t, err)
+		assert.Equal(t, entities.PostQuantumKey, encryptionService.GenerateKind)
+		assert.Equal(t, filepath.Join(tmpDir, ".config", "aisync", "key.txt"), encryptionService.GenerateOutputPath)
+		assert.Equal(t, []string{"age1pq1generated"}, configRepo.SavedConfig.Encryption.Recipients)
+	})
+
+	t.Run("should make a classic key for a new repo when asked for one", func(t *testing.T) {
+		// given
+		tmpDir := t.TempDir()
+		t.Setenv("HOME", tmpDir)
+		configRepo := &doubles.MockConfigRepository{}
+		encryptionService := &doubles.MockEncryptionService{GeneratedPublicKey: "age1classicgenerated"}
+		cmd := newCommand(configRepo, &doubles.MockGitRepository{}, encryptionService)
+
+		// when
+		err := cmd.Execute(filepath.Join(tmpDir, "aifiles"), "", "", "", entities.ClassicKey)
+
+		// then
+		require.NoError(t, err)
+		assert.Equal(t, entities.ClassicKey, encryptionService.GenerateKind)
+		assert.Equal(t, []string{"age1classicgenerated"}, configRepo.SavedConfig.Encryption.Recipients)
+	})
+
+	t.Run("should refuse a classic key and save no config when the policy refuses to encrypt to one",
+		func(t *testing.T) {
+			for _, policy := range []entities.PostQuantumPolicy{
+				entities.PostQuantumRequired, entities.PostQuantumAllowOnlyDecrypt,
+			} {
+				// given
+				tmpDir := t.TempDir()
+				t.Setenv("HOME", tmpDir)
+				configRepo := &doubles.MockConfigRepository{}
+				gitRepo := &doubles.MockGitRepository{}
+				encryptionService := &doubles.MockEncryptionService{Policy: policy}
+				cmd := newCommand(configRepo, gitRepo, encryptionService)
+
+				// when
+				err := cmd.Execute(filepath.Join(tmpDir, "aifiles"), "", "", "", entities.ClassicKey)
+
+				// then
+				require.Error(t, err, policy)
+				assert.Contains(t, err.Error(), "the new key is a classic X25519 key", policy)
+				assert.Equal(t, 0, encryptionService.GenerateCalls, policy)
+				assert.Equal(t, 0, configRepo.SaveCalls, policy)
+				assert.Equal(t, 0, gitRepo.InitCalls, policy)
+			}
+		})
+
+	t.Run("should refuse an existing classic identity when the policy refuses to encrypt to one",
+		func(t *testing.T) {
+			// given
+			tmpDir := t.TempDir()
+			t.Setenv("HOME", tmpDir)
+			identityPath := filepath.Join(tmpDir, ".config", "aisync", "key.txt")
+			require.NoError(t, os.MkdirAll(filepath.Dir(identityPath), 0o700))
+			require.NoError(t, os.WriteFile(identityPath, []byte("fixture-identity-placeholder"), 0o600))
+			configRepo := &doubles.MockConfigRepository{}
+			encryptionService := &doubles.MockEncryptionService{
+				ExportedPublicKey: "age1classicexisting",
+				Policy:            entities.PostQuantumAllowOnlyDecrypt,
+			}
+			cmd := newCommand(configRepo, &doubles.MockGitRepository{}, encryptionService)
+
+			// when
+			err := cmd.Execute(filepath.Join(tmpDir, "aifiles"), "", "", "", entities.PostQuantumKey)
+
+			// then
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "the existing key at "+identityPath+" is a classic X25519 key")
+			assert.Contains(t, err.Error(), "move it aside")
+			assert.Equal(t, 0, configRepo.SaveCalls)
+		})
 }

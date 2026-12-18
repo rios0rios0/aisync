@@ -302,7 +302,13 @@ func (m *MockGitRepository) SetConfig(key, value string) error {
 type MockEncryptionService struct {
 	GeneratedPublicKey string
 	GenerateOutputPath string
+	GenerateKind       entities.KeyKind
 	GenerateErr        error
+	// Policy is what PostQuantumPolicy returns, ALLOW_INSECURE when empty.
+	Policy             entities.PostQuantumPolicy
+	PolicyErr          error
+	ExportContent      []byte
+	ExportContentCalls int
 	ImportSourcePath   string
 	ImportDestPath     string
 	ImportErr          error
@@ -325,9 +331,10 @@ type MockEncryptionService struct {
 	DecryptCalls       int
 }
 
-func (m *MockEncryptionService) GenerateKey(outputPath string) (string, error) {
+func (m *MockEncryptionService) GenerateKey(outputPath string, kind entities.KeyKind) (string, error) {
 	m.GenerateCalls++
 	m.GenerateOutputPath = outputPath
+	m.GenerateKind = kind
 	if m.GenerateErr != nil {
 		return "", m.GenerateErr
 	}
@@ -355,6 +362,27 @@ func (m *MockEncryptionService) ExportPublicKey(identityPath string) (string, er
 		return "", m.ExportErr
 	}
 	return m.ExportedPublicKey, nil
+}
+
+// ExportPublicKeyContent returns ExportedPublicKey, or ExportErr, as ExportPublicKey does.
+func (m *MockEncryptionService) ExportPublicKeyContent(content []byte) (string, error) {
+	m.ExportContentCalls++
+	m.ExportContent = content
+	if m.ExportErr != nil {
+		return "", m.ExportErr
+	}
+	return m.ExportedPublicKey, nil
+}
+
+// PostQuantumPolicy returns Policy, ALLOW_INSECURE when it is empty, or PolicyErr.
+func (m *MockEncryptionService) PostQuantumPolicy() (entities.PostQuantumPolicy, error) {
+	if m.PolicyErr != nil {
+		return "", m.PolicyErr
+	}
+	if m.Policy == "" {
+		return entities.PostQuantumAllowInsecure, nil
+	}
+	return m.Policy, nil
 }
 
 func (m *MockEncryptionService) Encrypt(plaintext []byte, _ []string) ([]byte, error) {

@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/rios0rios0/aisync/internal/domain/entities"
 	"github.com/rios0rios0/aisync/internal/infrastructure/controllers"
 	"github.com/rios0rios0/aisync/internal/infrastructure/services"
 )
@@ -144,7 +145,7 @@ func TestKeyRekeyCommand(t *testing.T) {
 		// given
 		repoPath := t.TempDir()
 		identity := filepath.Join(t.TempDir(), "key.txt")
-		recipient, err := services.NewAgeEncryptionService().GenerateKey(identity)
+		recipient, err := services.NewAgeEncryptionService().GenerateKey(identity, entities.PostQuantumKey)
 		require.NoError(t, err)
 		require.NoError(t, os.WriteFile(
 			filepath.Join(repoPath, "config.yaml"),
@@ -162,5 +163,125 @@ func TestKeyRekeyCommand(t *testing.T) {
 		// then
 		require.NoError(t, err)
 		assert.Contains(t, out.String(), "nothing to do")
+	})
+}
+
+// writeKeyConfig writes a sync repo's config.yaml whose identity file is in a
+// temporary directory, and returns the repo's and the identity file's paths.
+func writeKeyConfig(t *testing.T, recipients string) (string, string) {
+	t.Helper()
+	repoPath := t.TempDir()
+	identity := filepath.Join(t.TempDir(), "key.txt")
+	require.NoError(t, os.WriteFile(
+		filepath.Join(repoPath, "config.yaml"),
+		[]byte("encryption:\n  identity: "+identity+"\n  recipients: "+recipients+"\n"),
+		0o600,
+	))
+	return repoPath, identity
+}
+
+// TestKeyGenerateCommand is not parallel: every sub-test sets AGE_PQC_REQUIRED with
+// t.Setenv.
+func TestKeyGenerateCommand(t *testing.T) {
+	t.Run("should make a post-quantum key by default", func(t *testing.T) {
+		// given
+		t.Setenv("AGE_PQC_REQUIRED", "YES")
+		repoPath, identity := writeKeyConfig(t, "[]")
+		root, _ := controllers.NewRootCommand("test")
+		root.SetArgs([]string{"key", "generate", "--repo", repoPath})
+
+		// when
+		err := root.Execute()
+
+		// then
+		require.NoError(t, err)
+		key, readErr := os.ReadFile(identity)
+		require.NoError(t, readErr)
+		assert.Contains(t, string(key), "AGE-SECRET-KEY-PQ-1")
+		config, readErr := os.ReadFile(filepath.Join(repoPath, "config.yaml"))
+		require.NoError(t, readErr)
+		assert.Contains(t, string(config), "age1pq1")
+	})
+
+	t.Run("should make a classic key with --classic when AGE_PQC_REQUIRED allows one", func(t *testing.T) {
+		// given
+		t.Setenv("AGE_PQC_REQUIRED", "")
+		repoPath, identity := writeKeyConfig(t, "[]")
+		root, _ := controllers.NewRootCommand("test")
+		root.SetArgs([]string{"key", "generate", "--classic", "--repo", repoPath})
+
+		// when
+		err := root.Execute()
+
+		// then
+		require.NoError(t, err)
+		key, readErr := os.ReadFile(identity)
+		require.NoError(t, readErr)
+		assert.Contains(t, string(key), "AGE-SECRET-KEY-1")
+		config, readErr := os.ReadFile(filepath.Join(repoPath, "config.yaml"))
+		require.NoError(t, readErr)
+		assert.NotContains(t, string(config), "age1pq1")
+	})
+
+	t.Run("should refuse --classic and write no key when AGE_PQC_REQUIRED refuses classic keys", func(t *testing.T) {
+		for _, value := range []string{"YES", "ALLOW_ONLY_DECRYPT"} {
+			// given
+			t.Setenv("AGE_PQC_REQUIRED", value)
+			repoPath, identity := writeKeyConfig(t, "[]")
+			root, _ := controllers.NewRootCommand("test")
+			root.SetArgs([]string{"key", "generate", "--classic", "--repo", repoPath})
+			root.SetOut(&bytes.Buffer{})
+			root.SetErr(&bytes.Buffer{})
+
+			// when
+			err := root.Execute()
+
+			// then
+			require.Error(t, err, value)
+			assert.Contains(t, err.Error(), "AGE_PQC_REQUIRED="+value, value)
+			assert.NoFileExists(t, identity, value)
+		}
+	})
+
+	t.Run("should refuse a post-quantum key when the recipients are classic", func(t *testing.T) {
+		// given
+		t.Setenv("AGE_PQC_REQUIRED", "")
+		repoPath, identity := writeKeyConfig(t, "[age1classicrecipient]")
+		root, _ := controllers.NewRootCommand("test")
+		root.SetArgs([]string{"key", "generate", "--repo", repoPath})
+		root.SetOut(&bytes.Buffer{})
+		root.SetErr(&bytes.Buffer{})
+
+		// when
+		err := root.Execute()
+
+		// then
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "both post-quantum and classic keys")
+		assert.NoFileExists(t, identity)
+	})
+}
+
+func TestInitCommand_ClassicFlag(t *testing.T) {
+	t.Parallel()
+
+	t.Run("should refuse --classic before cloning, since a clone makes no key", func(t *testing.T) {
+		t.Parallel()
+		// given
+		repoPath := filepath.Join(t.TempDir(), "aifiles")
+		root, _ := controllers.NewRootCommand("test")
+		root.SetArgs([]string{
+			"init", "--repo", repoPath, "--remote-url", filepath.Join(t.TempDir(), "missing.git"), "--classic",
+		})
+		root.SetOut(&bytes.Buffer{})
+		root.SetErr(&bytes.Buffer{})
+
+		// when
+		err := root.Execute()
+
+		// then
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "--classic applies only to a new sync repo")
+		assert.NoDirExists(t, repoPath)
 	})
 }

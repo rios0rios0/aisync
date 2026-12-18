@@ -321,11 +321,12 @@ func newInitSubcmd(initCmd *commands.InitCommand) *cobra.Command {
 				githubUser = args[0]
 			}
 			keyPath, _ := cmd.Flags().GetString("key")
-			return initCmd.Execute(repoPath, githubUser, remoteURL, keyPath)
+			return initCmd.Execute(repoPath, githubUser, remoteURL, keyPath, keyKindFlag(cmd))
 		},
 	}
 	cmd.Flags().String("remote-url", "", "full Git URL to clone (overrides github-user shorthand)")
 	cmd.Flags().String("key", "", "path to age identity file")
+	cmd.Flags().Bool("classic", false, classicFlagUsage+" (a new repo only)")
 	cmd.Flags().
 		Bool("refresh-scaffolding", false, "overwrite .gitignore, .aisyncignore, and .aisyncencrypt with the latest default templates (existing aifiles repo only)")
 	return cmd
@@ -623,8 +624,7 @@ func newKeySubcmd(keyCmd *commands.KeyCommand, rekeyCmd *commands.RekeyCommand) 
 
 	//nolint:exhaustruct // cobra command does not require all fields
 	parent.AddCommand(
-		&cobra.Command{Use: "generate", Short: "Generate a new age key pair", Args: cobra.NoArgs,
-			RunE: func(cmd *cobra.Command, _ []string) error { return keyCmd.Generate(resolveConfigPath(cmd)) }},
+		newKeyGenerateSubcmd(keyCmd),
 		&cobra.Command{
 			Use:   "import <path>",
 			Short: "Import an existing age key",
@@ -646,6 +646,42 @@ func newKeySubcmd(keyCmd *commands.KeyCommand, rekeyCmd *commands.RekeyCommand) 
 		newKeyRekeySubcmd(rekeyCmd),
 	)
 	return parent
+}
+
+// classicFlagUsage describes --classic, which init and key generate share.
+const classicFlagUsage = "make a classic X25519 age key instead of a post-quantum one; " +
+	"refused when AGE_PQC_REQUIRED is YES or ALLOW_ONLY_DECRYPT"
+
+// keyKindFlag returns the kind of age key --classic asks for: post-quantum
+// unless it is set.
+func keyKindFlag(cmd *cobra.Command) entities.KeyKind {
+	if classic, _ := cmd.Flags().GetBool("classic"); classic {
+		return entities.ClassicKey
+	}
+	return entities.PostQuantumKey
+}
+
+func newKeyGenerateSubcmd(keyCmd *commands.KeyCommand) *cobra.Command {
+	//nolint:exhaustruct // cobra command does not require all fields
+	cmd := &cobra.Command{
+		Use:   "generate",
+		Short: "Generate a new age key pair",
+		Long: `Generate a new age key pair into the identity file and add its public key to
+encryption.recipients. The key is post-quantum (hybrid ML-KEM-768 + X25519,
+an "age1pq1..." recipient), the kind age-keygen makes by default since age
+v1.4.0, unless --classic asks for a classic X25519 one.
+
+age cannot encrypt one file to both kinds, so a key of the other kind than the
+recipients already listed is refused: move the sync repo to post-quantum keys
+with "aisync key rekey". AGE_PQC_REQUIRED is honoured as age does: YES and
+ALLOW_ONLY_DECRYPT refuse a classic key.`,
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			return keyCmd.Generate(resolveConfigPath(cmd), keyKindFlag(cmd))
+		},
+	}
+	cmd.Flags().Bool("classic", false, classicFlagUsage)
+	return cmd
 }
 
 func newKeyRekeySubcmd(rekeyCmd *commands.RekeyCommand) *cobra.Command {

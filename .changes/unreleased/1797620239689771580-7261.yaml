@@ -1,0 +1,3 @@
+kind: 'Fixed'
+body: 'fixed `aisync key add-recipient` adding a public key age cannot encrypt to, which failed every later push: it now encrypts a probe to the key first and refuses one that fails'
+time: '2026-12-18T18:57:19.689730553Z'

@@ -1,0 +1,4 @@
+kind: 'Added'
+body: 'added support for `AGE_PQC_REQUIRED`, honoured as the `age` command does since v1.4.0 wherever aisync encrypts, decrypts, makes or adds a key: `ALLOW_ONLY_DECRYPT` refuses to encrypt to a classic recipient and to make or add a classic key, `YES` also refuses to decrypt a file encrypted to a classic key, and any value other than those two and `ALLOW_INSECURE` (the default) is an error, so a device that exports `YES` no longer syncs a sync repo of classic keys until `AGE_PQC_REQUIRED=ALLOW_ONLY_DECRYPT aisync key rekey` moves it to a post-quantum key'
+breaking: true
+time: '2026-12-18T18:57:19.688040338Z'

@@ -41,7 +41,7 @@ func newTranscriptRemote(t *testing.T) *transcriptRemote {
 	runTestGit(t, r.repoPath, "remote", "add", "origin", r.remotePath)
 
 	encryption := services.NewAgeEncryptionService()
-	recipient, err := encryption.GenerateKey(r.identity)
+	recipient, err := encryption.GenerateKey(r.identity, entities.PostQuantumKey)
 	require.NoError(t, err)
 	r.recipients = []string{recipient}
 	r.service = services.NewGitTranscriptService(encryption)
@@ -284,7 +284,7 @@ func TestGitTranscriptService(t *testing.T) {
 func (r *transcriptRemote) newKey(t *testing.T) (string, string) {
 	t.Helper()
 	identity := filepath.Join(t.TempDir(), "new-key.txt")
-	recipient, err := services.NewAgeEncryptionService().GenerateKey(identity)
+	recipient, err := services.NewAgeEncryptionService().GenerateKey(identity, entities.PostQuantumKey)
 	require.NoError(t, err)
 	return identity, recipient
 }

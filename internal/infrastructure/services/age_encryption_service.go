@@ -7,53 +7,120 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"filippo.io/age"
+
+	"github.com/rios0rios0/aisync/internal/domain/entities"
 )
 
-// hybridRecipientPrefix starts every post-quantum hybrid recipient (ML-KEM-768 + X25519); any
-// other "age1" recipient is a classic X25519 one.
-const hybridRecipientPrefix = "age1pq1"
+// pqWarningURL is where age explains why a key that is not post-quantum is a risk.
+const pqWarningURL = "https://age-encryption.org/pq-warning"
 
-// AgeEncryptionService implements EncryptionService using the age encryption library.
-type AgeEncryptionService struct{}
+// The public-key algorithms a classic recipient stanza relies on.
+const (
+	eccAlgorithm      = "ECC"
+	rsaAlgorithm      = "RSA"
+	eccOrRSAAlgorithm = "ECC or RSA"
+)
 
-// NewAgeEncryptionService creates a new AgeEncryptionService.
-func NewAgeEncryptionService() *AgeEncryptionService {
-	return &AgeEncryptionService{}
+// classicStanzaTypes returns the recipient stanza types age v1.4.0 knows not to be
+// post-quantum (its internal/inspect classicStanzas), with the public-key algorithm each
+// relies on. Under AGE_PQC_REQUIRED=YES, age refuses to decrypt a file with any of them.
+func classicStanzaTypes() map[string]string {
+	return map[string]string{
+		"X25519":          eccAlgorithm,
+		"ssh-ed25519":     eccAlgorithm,
+		"p256tagv2":       eccAlgorithm,
+		"p256tag":         eccAlgorithm,
+		"piv-p256":        eccAlgorithm,
+		"tpm-ecc":         eccAlgorithm,
+		"tlock":           eccAlgorithm,
+		"ledger-k256":     eccAlgorithm,
+		"ssh-rsa":         rsaAlgorithm,
+		"gpg-v1":          eccOrRSAAlgorithm,
+		"resign-pkesk-v1": eccOrRSAAlgorithm,
+	}
 }
 
-// GenerateKey creates a new age X25519 key pair, writes the identity to outputPath,
-// and returns the public key (recipient) string.
+// AgeEncryptionService implements EncryptionService using the age encryption library. It
+// enforces the post-quantum policy that AGE_PQC_REQUIRED sets, read at every call, as the
+// age command does.
+type AgeEncryptionService struct {
+	// policyValue returns the value of AGE_PQC_REQUIRED.
+	policyValue func() string
+}
+
+// NewAgeEncryptionService creates a new AgeEncryptionService, which reads
+// AGE_PQC_REQUIRED from the environment.
+func NewAgeEncryptionService() *AgeEncryptionService {
+	return &AgeEncryptionService{
+		policyValue: func() string { return os.Getenv(entities.PostQuantumPolicyVariable) },
+	}
+}
+
+// GenerateKey creates a new age key pair of the given kind, writes the identity to
+// outputPath, and returns the public key (recipient) string.
 //
-// age v1.4.0 deprecates X25519 in favour of post-quantum hybrid keys, but X25519 is kept
-// on purpose: age refuses to encrypt to a mix of post-quantum and classic recipients, so
-// one device holding a hybrid key would lock every existing X25519 device out of the
-// encrypted files. Moving to hybrid keys needs every device to re-key at the same time.
-// Every other method takes either kind, so a hybrid identity made elsewhere, such as by
-// age-keygen, can already be imported, exported, encrypted to and decrypted with.
-func (s *AgeEncryptionService) GenerateKey(outputPath string) (string, error) {
-	identity, err := age.GenerateX25519Identity() //nolint:staticcheck // X25519 kept for existing keys, see above
+// A post-quantum key is a hybrid ML-KEM-768 + X25519 one, the kind age-keygen makes by
+// default since age v1.4.0. A classic X25519 key, which age v1.4.0 deprecates, is refused
+// when the post-quantum policy refuses to encrypt to one: it would be added as a recipient
+// nothing may be encrypted to.
+func (s *AgeEncryptionService) GenerateKey(outputPath string, kind entities.KeyKind) (string, error) {
+	identity, recipient, err := s.newIdentity(kind)
 	if err != nil {
-		return "", fmt.Errorf("failed to generate age identity: %w", err)
+		return "", err
 	}
 
 	if err = os.MkdirAll(filepath.Dir(outputPath), 0700); err != nil {
 		return "", fmt.Errorf("failed to create directory for identity file: %w", err)
 	}
 
-	content := fmt.Sprintf(
-		"# created: age identity\n# public key: %s\n%s\n",
-		identity.Recipient().String(),
-		identity.String(),
-	)
+	content := fmt.Sprintf("# created: age identity\n# public key: %s\n%s\n", recipient, identity)
 
 	if err = os.WriteFile(outputPath, []byte(content), 0600); err != nil {
 		return "", fmt.Errorf("failed to write identity file: %w", err)
 	}
 
-	return identity.Recipient().String(), nil
+	return recipient.String(), nil
+}
+
+// newIdentity generates an identity of the given kind and returns it with its recipient.
+func (s *AgeEncryptionService) newIdentity(kind entities.KeyKind) (fmt.Stringer, fmt.Stringer, error) {
+	switch kind {
+	case entities.PostQuantumKey:
+		identity, err := age.GenerateHybridIdentity()
+		if err != nil {
+			return nil, nil, fmt.Errorf("failed to generate age identity: %w", err)
+		}
+		return identity, identity.Recipient(), nil
+	case entities.ClassicKey:
+		policy, err := s.PostQuantumPolicy()
+		if err != nil {
+			return nil, nil, err
+		}
+		if !policy.AllowsClassicEncryption() {
+			return nil, nil, fmt.Errorf("refusing to generate a classic X25519 key: %s=%s refuses to encrypt to "+
+				"keys that are not post-quantum; see %s, or force one anyway with %s=%s",
+				entities.PostQuantumPolicyVariable, policy, pqWarningURL,
+				entities.PostQuantumPolicyVariable, entities.PostQuantumAllowInsecure)
+		}
+		identity, err := age.GenerateX25519Identity() //nolint:staticcheck // classic key asked for, see above
+		if err != nil {
+			return nil, nil, fmt.Errorf("failed to generate age identity: %w", err)
+		}
+		return identity, identity.Recipient(), nil
+	default:
+		return nil, nil, fmt.Errorf("unknown age key kind %q", kind)
+	}
+}
+
+// PostQuantumPolicy returns the post-quantum policy AGE_PQC_REQUIRED sets; unset or
+// empty is ALLOW_INSECURE, and any value but YES, ALLOW_ONLY_DECRYPT and ALLOW_INSECURE
+// is an error, as it is for the age command.
+func (s *AgeEncryptionService) PostQuantumPolicy() (entities.PostQuantumPolicy, error) {
+	return entities.ParsePostQuantumPolicy(s.policyValue())
 }
 
 // ImportKey copies an existing age identity file from sourcePath to destPath,
@@ -117,12 +184,24 @@ func (s *AgeEncryptionService) ExportPublicKey(identityPath string) (string, err
 		return "", fmt.Errorf("failed to read identity file: %w", err)
 	}
 
+	return publicKeyOf(data, identityPath)
+}
+
+// ExportPublicKeyContent returns the public key (recipient) string of raw age identity
+// content, of either kind, without writing the identity anywhere.
+func (s *AgeEncryptionService) ExportPublicKeyContent(content []byte) (string, error) {
+	return publicKeyOf(content, "in-memory content")
+}
+
+// publicKeyOf returns the recipient of the first identity in data; source names where
+// data came from, for the errors.
+func publicKeyOf(data []byte, source string) (string, error) {
 	identities, err := age.ParseIdentities(bytes.NewReader(data))
 	if err != nil {
 		return "", fmt.Errorf("failed to parse age identity: %w", err)
 	}
 	if len(identities) == 0 {
-		return "", fmt.Errorf("no valid age identities found in %s", identityPath)
+		return "", fmt.Errorf("no valid age identities found in %s", source)
 	}
 
 	switch identity := identities[0].(type) {
@@ -131,13 +210,14 @@ func (s *AgeEncryptionService) ExportPublicKey(identityPath string) (string, err
 	case *age.X25519Identity:
 		return identity.Recipient().String(), nil
 	default:
-		return "", fmt.Errorf("identity in %s is neither a post-quantum nor an X25519 identity", identityPath)
+		return "", fmt.Errorf("identity in %s is neither a post-quantum nor an X25519 identity", source)
 	}
 }
 
 // Encrypt encrypts plaintext bytes for the given age recipients, each either a
 // post-quantum hybrid one or a classic X25519 one. age refuses a mix of the two
-// kinds, so the recipients of one call must all share a kind.
+// kinds, so the recipients of one call must all share a kind. A classic recipient
+// is refused when the post-quantum policy refuses to encrypt to one.
 func (s *AgeEncryptionService) Encrypt(plaintext []byte, recipients []string) ([]byte, error) {
 	if len(recipients) == 0 {
 		return nil, errors.New("at least one recipient is required for encryption")
@@ -150,6 +230,10 @@ func (s *AgeEncryptionService) Encrypt(plaintext []byte, recipients []string) ([
 			return nil, fmt.Errorf("failed to parse recipient '%s': %w", r, err)
 		}
 		parsedRecipients = append(parsedRecipients, recipient)
+	}
+
+	if err := s.checkRecipientsArePostQuantum(recipients); err != nil {
+		return nil, err
 	}
 
 	var buf bytes.Buffer
@@ -169,7 +253,8 @@ func (s *AgeEncryptionService) Encrypt(plaintext []byte, recipients []string) ([
 	return buf.Bytes(), nil
 }
 
-// Decrypt decrypts ciphertext bytes using the identity at the given path.
+// Decrypt decrypts ciphertext bytes using the identity at the given path. Under
+// AGE_PQC_REQUIRED=YES it refuses a file encrypted to a key that is not post-quantum.
 func (s *AgeEncryptionService) Decrypt(ciphertext []byte, identityPath string) ([]byte, error) {
 	data, err := os.ReadFile(identityPath)
 	if err != nil {
@@ -182,6 +267,14 @@ func (s *AgeEncryptionService) Decrypt(ciphertext []byte, identityPath string) (
 	}
 	if len(identities) == 0 {
 		return nil, fmt.Errorf("no valid age identities found in %s", identityPath)
+	}
+
+	policy, err := s.PostQuantumPolicy()
+	if err != nil {
+		return nil, err
+	}
+	if !policy.AllowsClassicDecryption() {
+		identities = refusingClassicStanzas(identities)
 	}
 
 	reader, err := age.Decrypt(bytes.NewReader(ciphertext), identities...)
@@ -197,11 +290,81 @@ func (s *AgeEncryptionService) Decrypt(ciphertext []byte, identityPath string) (
 	return decrypted, nil
 }
 
+// checkRecipientsArePostQuantum refuses classic recipients when the post-quantum policy
+// refuses to encrypt to them, as the age command does: every recipient aisync parses is
+// either a post-quantum hybrid one or a classic X25519 one.
+func (s *AgeEncryptionService) checkRecipientsArePostQuantum(recipients []string) error {
+	policy, err := s.PostQuantumPolicy()
+	if err != nil {
+		return err
+	}
+	if policy.AllowsClassicEncryption() {
+		return nil
+	}
+	var classic []string
+	for _, r := range recipients {
+		if entities.RecipientKind(r) == entities.ClassicKey {
+			classic = append(classic, r)
+		}
+	}
+	if len(classic) == 0 {
+		return nil
+	}
+	return fmt.Errorf("refusing to encrypt to recipients that are not post-quantum (%s=%s): "+
+		"%d classic X25519 recipient(s), which rely only on Elliptic Curve Cryptography: %s; see %s, "+
+		"or force anyway with %s=%s",
+		entities.PostQuantumPolicyVariable, policy, len(classic), strings.Join(classic, ", "), pqWarningURL,
+		entities.PostQuantumPolicyVariable, entities.PostQuantumAllowInsecure)
+}
+
+// refusingClassicStanzas wraps each identity so that decrypting a file with a recipient
+// stanza that is not post-quantum fails, as the age command does under
+// AGE_PQC_REQUIRED=YES. age gives every identity all of a file's stanzas, and stops at the
+// first error that is not age.ErrIncorrectIdentity, so the check runs before any unwrap.
+// Wrapping every identity keeps their order: age only moves its own kinds first.
+func refusingClassicStanzas(identities []age.Identity) []age.Identity {
+	classicTypes := classicStanzaTypes()
+	wrapped := make([]age.Identity, 0, len(identities))
+	for _, identity := range identities {
+		wrapped = append(wrapped, postQuantumOnlyIdentity{Identity: identity, classicTypes: classicTypes})
+	}
+	return wrapped
+}
+
+// postQuantumOnlyIdentity is an identity that refuses a file with a recipient stanza that
+// is not post-quantum.
+type postQuantumOnlyIdentity struct {
+	age.Identity
+
+	// classicTypes maps each classic stanza type to the algorithm it relies on.
+	classicTypes map[string]string
+}
+
+// Unwrap refuses stanzas of a classic type, and otherwise unwraps them with the identity.
+func (i postQuantumOnlyIdentity) Unwrap(stanzas []*age.Stanza) ([]byte, error) {
+	var classic []string
+	for _, stanza := range stanzas {
+		if algorithm, ok := i.classicTypes[stanza.Type]; ok {
+			kind := fmt.Sprintf("%s (%s)", stanza.Type, algorithm)
+			if !slices.Contains(classic, kind) {
+				classic = append(classic, kind)
+			}
+		}
+	}
+	if len(classic) > 0 {
+		return nil, fmt.Errorf("refusing to decrypt a file that is not encrypted to post-quantum recipients "+
+			"(%s=%s): it has recipient stanzas of type %s; see %s, or force anyway with %s=%s",
+			entities.PostQuantumPolicyVariable, entities.PostQuantumRequired, strings.Join(classic, ", "),
+			pqWarningURL, entities.PostQuantumPolicyVariable, entities.PostQuantumAllowOnlyDecrypt)
+	}
+	return i.Identity.Unwrap(stanzas)
+}
+
 // parseRecipient parses a recipient of either kind: a post-quantum hybrid one, which
 // age-keygen makes by default since age v1.4.0, or a classic X25519 one, kept for the
 // keys made before.
 func parseRecipient(s string) (age.Recipient, error) {
-	if strings.HasPrefix(s, hybridRecipientPrefix) {
+	if entities.RecipientKind(s) == entities.PostQuantumKey {
 		recipient, err := age.ParseHybridRecipient(s)
 		if err != nil {
 			return nil, err
@@ -210,7 +373,7 @@ func parseRecipient(s string) (age.Recipient, error) {
 		return recipient, nil
 	}
 
-	recipient, err := age.ParseX25519Recipient(s) //nolint:staticcheck // X25519 kept for existing keys, see GenerateKey
+	recipient, err := age.ParseX25519Recipient(s) //nolint:staticcheck // X25519 kept for keys made before
 	if err != nil {
 		return nil, err
 	}

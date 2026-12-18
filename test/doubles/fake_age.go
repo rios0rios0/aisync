@@ -47,8 +47,11 @@ func FakeIdentity(recipient string) []byte {
 // recipients it was encrypted to, and an identity file written with
 // FakeIdentity opens it only when its recipient is one of them. Domain tests
 // use it to check which key opens which file without real cryptography. Like
-// age, it refuses to encrypt to a mix of post-quantum and classic recipients.
+// age, it refuses to encrypt to a mix of post-quantum and classic recipients,
+// and it enforces Policy as the real service enforces AGE_PQC_REQUIRED.
 type FakeAgeService struct {
+	// Policy is the post-quantum policy it enforces; empty is ALLOW_INSECURE.
+	Policy entities.PostQuantumPolicy
 	// EncryptErrAfter, when positive, fails every Encrypt call after that
 	// many have succeeded.
 	EncryptErrAfter int
@@ -56,11 +59,30 @@ type FakeAgeService struct {
 	DecryptCalls    int
 }
 
-// GenerateKey writes an identity for a recipient derived from outputPath.
-func (s *FakeAgeService) GenerateKey(outputPath string) (string, error) {
+// GenerateKey writes an identity for a recipient of the given kind derived from
+// outputPath.
+func (s *FakeAgeService) GenerateKey(outputPath string, kind entities.KeyKind) (string, error) {
+	if kind == entities.ClassicKey && !s.policy().AllowsClassicEncryption() {
+		return "", errors.New("fake age: refusing to generate a classic key")
+	}
 	sum := sha256.Sum256([]byte(outputPath))
 	recipient := "age1generated" + hex.EncodeToString(sum[:fakeGeneratedKeyBytes])
+	if kind == entities.PostQuantumKey {
+		recipient = fakePostQuantumPrefix + "generated" + hex.EncodeToString(sum[:fakeGeneratedKeyBytes])
+	}
 	return recipient, os.WriteFile(outputPath, FakeIdentity(recipient), fakeIdentityMode)
+}
+
+// PostQuantumPolicy returns Policy, ALLOW_INSECURE when it is empty.
+func (s *FakeAgeService) PostQuantumPolicy() (entities.PostQuantumPolicy, error) {
+	return s.policy(), nil
+}
+
+func (s *FakeAgeService) policy() entities.PostQuantumPolicy {
+	if s.Policy == "" {
+		return entities.PostQuantumAllowInsecure
+	}
+	return s.Policy
 }
 
 // ImportKey copies an identity file after checking it is one.
@@ -90,6 +112,11 @@ func (s *FakeAgeService) ExportPublicKey(identityPath string) (string, error) {
 	return fakeRecipientOf(content)
 }
 
+// ExportPublicKeyContent returns the recipient an identity answers to.
+func (s *FakeAgeService) ExportPublicKeyContent(content []byte) (string, error) {
+	return fakeRecipientOf(content)
+}
+
 // Encrypt returns a ciphertext naming recipients.
 func (s *FakeAgeService) Encrypt(plaintext []byte, recipients []string) ([]byte, error) {
 	s.EncryptCalls++
@@ -111,6 +138,9 @@ func (s *FakeAgeService) Encrypt(plaintext []byte, recipients []string) ([]byte,
 	if postQuantum != 0 && postQuantum != len(recipients) {
 		return nil, errors.New("fake age: cannot mix post-quantum and classic recipients")
 	}
+	if postQuantum != len(recipients) && !s.policy().AllowsClassicEncryption() {
+		return nil, errors.New("fake age: refusing to encrypt to recipients that are not post-quantum")
+	}
 	header := fakeCiphertextHeader + strings.Join(recipients, ",")
 	return []byte(header + "\n" + base64.StdEncoding.EncodeToString(plaintext)), nil
 }
@@ -125,6 +155,9 @@ func (s *FakeAgeService) Decrypt(ciphertext []byte, identityPath string) ([]byte
 	recipients, err := FakeRecipientsOf(ciphertext)
 	if err != nil {
 		return nil, err
+	}
+	if !s.policy().AllowsClassicDecryption() && !strings.HasPrefix(recipients[0], fakePostQuantumPrefix) {
+		return nil, errors.New("fake age: refusing to decrypt a file that is not encrypted to post-quantum recipients")
 	}
 	if !slices.Contains(recipients, recipient) {
 		return nil, errors.New("fake age: no identity matched any of the recipients")

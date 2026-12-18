@@ -607,3 +607,66 @@ func TestRekeyCommand_Recipients(t *testing.T) {
 		assert.Equal(t, 0, f.configRepo.SaveCalls)
 	})
 }
+
+func TestRekeyCommand_PostQuantumPolicy(t *testing.T) {
+	t.Parallel()
+
+	t.Run("should move a classic repo to a post-quantum key when the policy is ALLOW_ONLY_DECRYPT",
+		func(t *testing.T) {
+			t.Parallel()
+			// given
+			f := newRekeyFixture(t, rekeyNewRecipient, []string{rekeyOldRecipient})
+			f.age.Policy = entities.PostQuantumAllowOnlyDecrypt
+
+			// when
+			_, err := f.run(commands.RekeyOptions{})
+
+			// then
+			require.NoError(t, err)
+			assert.True(t, f.opens(rekeyRulePath, rekeyRulePath, f.newKey))
+			assert.Equal(t, []string{rekeyNewRecipient}, f.configRepo.SavedConfig.Encryption.Recipients)
+			assert.Equal(t, rekeyNewRecipient, f.identityRecipient())
+		})
+
+	t.Run("should refuse before touching the clone when the old key is classic and the policy is YES",
+		func(t *testing.T) {
+			t.Parallel()
+			// given
+			f := newRekeyFixture(t, rekeyNewRecipient, []string{rekeyOldRecipient})
+			f.age.Policy = entities.PostQuantumRequired
+			before := f.read(rekeyRulePath)
+			encrypted := f.age.EncryptCalls
+
+			// when
+			_, err := f.run(commands.RekeyOptions{})
+
+			// then
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "the key the sync repo is encrypted to now")
+			assert.Contains(t, err.Error(), "AGE_PQC_REQUIRED=ALLOW_ONLY_DECRYPT")
+			assert.Equal(t, before, f.read(rekeyRulePath))
+			assert.Equal(t, 0, f.configRepo.SaveCalls)
+			assert.Equal(t, encrypted, f.age.EncryptCalls)
+			assert.Equal(t, rekeyOldRecipient, f.identityRecipient())
+		})
+
+	t.Run("should refuse a classic new key before touching the clone when the policy refuses to encrypt to one",
+		func(t *testing.T) {
+			t.Parallel()
+			// given
+			f := newRekeyFixture(t, "age1classicnew", []string{rekeyOldRecipient})
+			f.age.Policy = entities.PostQuantumAllowOnlyDecrypt
+			before := f.read(rekeyRulePath)
+			encrypted := f.age.EncryptCalls
+
+			// when
+			_, err := f.run(commands.RekeyOptions{})
+
+			// then
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "the new key in "+f.newKey+" is a classic X25519 key")
+			assert.Equal(t, before, f.read(rekeyRulePath))
+			assert.Equal(t, 0, f.configRepo.SaveCalls)
+			assert.Equal(t, encrypted, f.age.EncryptCalls)
+		})
+}
