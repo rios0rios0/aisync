@@ -22,6 +22,25 @@ Exceptions are acceptable depending on the circumstances (critical bug fixes tha
 
 ## [Unreleased]
 
+## [3.0.0] - 2026-12-21
+
+### Added
+
+- **BREAKING CHANGE:** added support for `AGE_PQC_REQUIRED`, honoured as the `age` command does since v1.4.0 wherever aisync encrypts, decrypts, makes or adds a key: `ALLOW_ONLY_DECRYPT` refuses to encrypt to a classic recipient and to make or add a classic key, `YES` also refuses to decrypt a file encrypted to a classic key, and any value other than those two and `ALLOW_INSECURE` (the default) is an error, so a device that exports `YES` no longer syncs a sync repo of classic keys until `AGE_PQC_REQUIRED=ALLOW_ONLY_DECRYPT aisync key rekey` moves it to a post-quantum key
+- added `.github/CODEOWNERS` naming `@rios0rios0` the code owner of every path, so the code-owner review the default branch requires needs the owner's approval
+- added a build provenance check to `install.sh`: when the GitHub CLI (`2.51.0` or later) is installed, `gh attestation verify` must prove, from the `attestation.jsonl` the release publishes, that the shared Go binary workflow of `rios0rios0/pipelines` built the archive from this repository on a GitHub-hosted runner, or nothing is installed; with such a `gh`, a release from `2.3.0` on whose `attestation.jsonl` cannot be downloaded is installed only when `gh` holds a token to verify the archive through the GitHub API, and `--attestation` (or `AISYNC_ATTESTATION`) sets what happens when `gh` cannot verify it: `auto`, the default, warns and relies on the checksum alone, `require` refuses, and `skip` never verifies
+
+### Changed
+
+- **BREAKING CHANGE:** changed `aisync key generate` and `aisync init` to make a post-quantum age key, hybrid ML-KEM-768 + X25519 (an `age1pq1...` recipient), the kind `age-keygen` makes by default since age v1.4.0, instead of a classic X25519 one, which only the new `--classic` flag makes now; since age cannot encrypt one file to both kinds, `key generate`, `key import`, `key import-from-op` and `key add-recipient` refuse a key of the other kind than `encryption.recipients` already holds, before anything is written, so a sync repo of classic keys takes a new device either with `--classic` or after `aisync key rekey` moves it to post-quantum keys
+- changed `install.sh` to install the downloaded archive only when its SHA-256 matches the `checksums.txt` published with the release, failing when it does not match, the release publishes no checksums, or no SHA-256 tool is available
+- changed the Go module `github.com/bits-and-blooms/bitset` from `v1.30.0` to `v1.30.1`
+
+### Fixed
+
+- fixed `aisync key add-recipient` adding a public key age cannot encrypt to, which failed every later push: it now encrypts a probe to the key first and refuses one that fails
+- fixed `install.sh` failing with HTTP 403 when many installs shared one address, such as the jobs of a CI runner pool: it now finds the latest release on github.com instead of the GitHub REST API, whose anonymous limit is 60 requests an hour per address
+
 ## [2.3.0] - 2026-12-17
 
 ### Added
