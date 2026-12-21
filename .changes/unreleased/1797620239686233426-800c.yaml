@@ -1,4 +1,0 @@
-kind: 'Changed'
-body: 'changed `aisync key generate` and `aisync init` to make a post-quantum age key, hybrid ML-KEM-768 + X25519 (an `age1pq1...` recipient), the kind `age-keygen` makes by default since age v1.4.0, instead of a classic X25519 one, which only the new `--classic` flag makes now; since age cannot encrypt one file to both kinds, `key generate`, `key import`, `key import-from-op` and `key add-recipient` refuse a key of the other kind than `encryption.recipients` already holds, before anything is written, so a sync repo of classic keys takes a new device either with `--classic` or after `aisync key rekey` moves it to post-quantum keys'
-breaking: true
-time: '2026-12-18T18:57:19.686168571Z'
