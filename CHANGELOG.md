@@ -22,6 +22,12 @@ Exceptions are acceptable depending on the circumstances (critical bug fixes tha
 
 ## [Unreleased]
 
+## [3.0.1] - 2026-12-23
+
+### Changed
+
+- changed the Go modules `github.com/charmbracelet/x/ansi` from `v0.12.1` to `v0.12.2`, `github.com/lucasb-eyer/go-colorful` from `v1.4.1` to `v1.5.0` and `github.com/mattn/go-runewidth` from `v0.0.33` to `v0.0.34`
+
 ## [3.0.0] - 2026-12-21
 
 ### Added
