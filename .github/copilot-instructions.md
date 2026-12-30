@@ -210,14 +210,16 @@ match this pattern, not generate free-form tests.
 - **BDD blocks:** every test body has three comment-delimited blocks,
   `// given` / `// when` / `// then`. Preconditions, action, assertions.
 - **Test name shape:** `TestTypeName_MethodName_DescriptiveBehavior`
-  (e.g. `TestHooksMerger_Merge_ConcatenatesArrays`), grouping each scenario
+  (e.g. `TestHooksMerger_Merge_ShouldConcatenateArraysWhenTwoSourcesShareSameEventKey`), grouping each scenario
   under `t.Run("should ... when ...", func(t *testing.T) { ... })`.
 - **Parallelism:** unit tests call `t.Parallel()` at the top of the parent
   `Test...` function and in every sub-test, so all of them run concurrently;
   `paralleltest` and `tparallel` fail CI otherwise. A test that calls
   `t.Setenv` cannot be parallel, so such sub-tests live in their own
-  sequential function. Git-backed tests create repositories with
-  `initTempRepo`, which turns off commit signing and global hooks.
+  sequential function. `initTempRepo` (in the
+  `internal/infrastructure/repositories` tests) creates a repository with
+  commit signing and hooks turned off; only that package's tests can call it,
+  and the transcript-service and git-inspector tests use their own helpers.
 - **Assertions:** `testify/assert` for assertions, `testify/require` for
   fatal preconditions (stop the test if they fail).
 - **Doubles:** use the manual stubs in `test/doubles/mocks.go`. They store
