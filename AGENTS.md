@@ -161,12 +161,12 @@ The `aisync key` command group (`commands/key.go`) manages the age identity: `ge
 
 - No build tag on unit test files, so `go test ./...`, the IDE and the linter all see them; reserve `//go:build integration` for a test that needs real infrastructure
 - BDD structure: `// given`, `// when`, `// then` comment blocks in every test
-- Test names: `TestTypeName_MethodName_DescriptiveBehavior` (e.g., `TestHooksMerger_Merge_ConcatenatesArrays`)
+- Test names: `TestTypeName_MethodName_DescriptiveBehavior` (e.g., `TestHooksMerger_Merge_ShouldConcatenateArraysWhenTwoSourcesShareSameEventKey`)
 - External test packages (e.g., `package commands_test`) — tests only access exported API
 - `testify/assert` for assertions, `testify/require` for fatal preconditions
 - Manual stubs in `test/doubles/mocks.go` — no mocking framework. Each stub captures call counts and arguments. In-memory doubles beside them stand in for age (`FakeAgeService`, `FakeBundleService`: a ciphertext names its recipients) and for a clone's work tree (`WorkTreeGitRepository`: `IsClean` and `ChangedFiles` compare the files with the last commit)
 - Unit tests call `t.Parallel()` at the top of the test and in every `t.Run()` subtest; `paralleltest` and `tparallel` fail CI otherwise. A test that calls `t.Setenv` cannot be parallel, so such sub-tests live in their own sequential function (e.g. `TestInitCommand_Execute_WithHomeDirectory`)
-- Git-backed tests create repositories with `initTempRepo`, which turns off commit signing and global hooks so the tests never depend on the developer's git setup
+- `initTempRepo` (`internal/infrastructure/repositories/exec_git_repository_test.go`) creates a test repository with commit signing and hooks turned off, so tests never depend on the developer's git setup. Only that package's tests can call it; the transcript-service and git-inspector tests build repositories with their own helpers (`newTranscriptRemote`, `initGitRepoWithRemote`)
 
 ## Configuration
 
