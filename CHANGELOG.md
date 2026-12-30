@@ -22,6 +22,15 @@ Exceptions are acceptable depending on the circumstances (critical bug fixes tha
 
 ## [Unreleased]
 
+## [3.0.2] - 2026-12-30
+
+### Changed
+
+- changed the Go module `dario.cat/mergo` from `v1.0.2` to `v1.1.0`
+- changed the Go module `github.com/xo/terminfo` from `v1.3.1` to `v1.4.0`
+- changed the Go modules `charm.land/bubbletea/v2` from `v2.4.1` to `v2.4.2`, `charm.land/lipgloss/v2` from `v2.1.1` to `v2.1.2`, `github.com/charmbracelet/ultraviolet` from `v0.0.0-20261216112014-4a8c41abade1` to `v0.0.0-20261229074204-f495e02b24d4` and `github.com/charmbracelet/x/ansi` from `v0.12.2` to `v0.12.4`
+- changed the Go modules `github.com/bits-and-blooms/bitset` from `v1.30.1` to `v1.30.3` and `github.com/rios0rios0/cliforge` from `v0.6.0` to `v0.7.0`
+
 ## [3.0.1] - 2026-12-23
 
 ### Changed
