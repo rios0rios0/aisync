@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
@@ -372,33 +373,31 @@ func (s *PersonalSyncer) planTool(
 			!ignorePatterns.Matches(rel) && !sharedPaths[rel] && !excludes.Matches(name, rel)
 	}
 
+	local, unreadHere := scanLocalFiles(toolDir, inScope)
 	plan := &toolPlan{
 		name:     name,
 		dir:      toolDir,
 		repoDir:  filepath.Join(repoPath, "personal", name),
 		manifest: manifest,
-		local:    scanLocalFiles(toolDir, inScope),
+		local:    local,
 		resolved: make(map[string]bool),
 	}
-	// The local scan never returns a file in a linked folder, so the repo
-	// files and the base must leave those paths out as well.
-	links := newLinkedFolders(toolDir)
-	remote, unreadable := s.scanRepoFiles(plan.repoDir, func(rel string) bool {
-		return inScope(rel) && !links.skip(rel)
+	// A path that one side holds but could not read is not absent there: it is
+	// left out of both sides and the base, so it is neither overwritten nor
+	// taken for deleted. That includes a stray plaintext copy in the repo lying
+	// beside a .age copy this device cannot decrypt.
+	remote, unreadInRepo := s.scanRepoFiles(plan.repoDir, func(rel string) bool {
+		return inScope(rel) && !unreadHere.skip(rel)
 	}, identityPath)
 	plan.remote = remote
+	maps.DeleteFunc(plan.local, func(rel string, _ localFile) bool { return unreadInRepo.skip(rel) })
+	maps.DeleteFunc(plan.remote, func(rel string, _ repoFile) bool { return unreadInRepo.holds(rel) })
 
 	base := make(map[string]string)
 	for rel, file := range manifest.Files {
-		if file.Source == "personal" && inScope(rel) && links.holding(rel) == "" {
+		if file.Source == "personal" && inScope(rel) && !unreadHere.holds(rel) && !unreadInRepo.holds(rel) {
 			base[rel] = file.Checksum
 		}
-	}
-	for rel := range unreadable {
-		// A repo copy this device cannot decrypt is neither overwritten nor
-		// treated as deleted: the path is left alone on both sides.
-		delete(plan.local, rel)
-		delete(base, rel)
 	}
 
 	plan.entries = entities.Reconcile(localChecksums(plan.local), remoteChecksums(plan.remote), base)
@@ -421,12 +420,17 @@ func (s *PersonalSyncer) loadManifest(toolDir, hostname string) *entities.Manife
 // symlink can never lead the walk (or a read) outside dir, and a path swapped
 // for a symlink mid-walk cannot redirect it either. visit receives the
 // slash-separated path relative to dir. A linked folder below dir is not
-// entered, wherever it leads; [linkedFolders] keeps its files from being taken
-// for absent.
-func walkRoot(dir string, visit func(fsys fs.FS, rel string, d fs.DirEntry)) {
+// entered, wherever it leads. walkRoot returns the folders it could not read,
+// "." being dir itself, each with the reason.
+func walkRoot(dir string, visit func(fsys fs.FS, rel string, d fs.DirEntry)) map[string]error {
+	unread := make(map[string]error)
 	root, err := os.OpenRoot(dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return unread // a missing directory simply has no files yet
+	}
 	if err != nil {
-		return // a missing directory simply has no files yet
+		unread["."] = err
+		return unread
 	}
 	defer root.Close()
 
@@ -434,6 +438,7 @@ func walkRoot(dir string, visit func(fsys fs.FS, rel string, d fs.DirEntry)) {
 	_ = fs.WalkDir(fsys, ".", func(rel string, d fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			logger.Debugf("skipping %s/%s: %v", dir, rel, walkErr)
+			unread[rel] = walkErr
 			return nil
 		}
 		if !d.IsDir() {
@@ -441,26 +446,32 @@ func walkRoot(dir string, visit func(fsys fs.FS, rel string, d fs.DirEntry)) {
 		}
 		return nil
 	})
+	return unread
 }
 
 // scanLocalFiles returns every in-scope personal file under toolDir. A
 // relative symlink to a file inside toolDir is read through; absolute
 // symlinks and links leading outside toolDir are skipped, so a link can
-// never publish a file from elsewhere on the disk.
-func scanLocalFiles(toolDir string, inScope func(string) bool) map[string]localFile {
+// never publish a file from elsewhere on the disk. What it skips, or cannot
+// read, is returned separately so the caller leaves it untouched.
+func scanLocalFiles(toolDir string, inScope func(string) bool) (map[string]localFile, *unreadPaths) {
 	files := make(map[string]localFile)
-	walkRoot(toolDir, func(fsys fs.FS, rel string, _ fs.DirEntry) {
+	unread := newUnreadPaths(toolDir)
+
+	folders := walkRoot(toolDir, func(fsys fs.FS, rel string, d fs.DirEntry) {
 		if !inScope(rel) {
 			return
 		}
 		info, statErr := fs.Stat(fsys, rel)
 		if statErr != nil || !info.Mode().IsRegular() {
 			logger.Debugf("not syncing %s/%s: not a regular file inside the tool directory", toolDir, rel)
+			unread.add(rel, d.Type())
 			return
 		}
 		content, readErr := fs.ReadFile(fsys, rel)
 		if readErr != nil {
-			logger.Warnf("failed to read %s/%s: %v", toolDir, rel, readErr)
+			logger.Warnf("failed to read %s/%s, leaving it untouched: %v", toolDir, rel, readErr)
+			unread.addReported(rel)
 			return
 		}
 		executable := info.Mode().Perm()&ownerExecuteBit != 0
@@ -471,21 +482,24 @@ func scanLocalFiles(toolDir string, inScope func(string) bool) map[string]localF
 			executable: executable,
 		}
 	})
-	return files
+	for folder := range folders {
+		unread.add(folder, fs.ModeDir)
+	}
+	return files, unread
 }
 
 // scanRepoFiles returns every in-scope file under personal/<tool>/,
-// decrypting .age copies. Paths whose ciphertext cannot be decrypted are
-// returned separately so the caller leaves them untouched.
+// decrypting .age copies. What cannot be read or decrypted is returned
+// separately so the caller leaves it untouched.
 func (s *PersonalSyncer) scanRepoFiles(
 	repoDir string,
 	inScope func(string) bool,
 	identityPath string,
-) (map[string]repoFile, map[string]bool) {
+) (map[string]repoFile, *unreadPaths) {
 	files := make(map[string]repoFile)
-	unreadable := make(map[string]bool)
+	unread := newUnreadPaths(repoDir)
 
-	walkRoot(repoDir, func(fsys fs.FS, stored string, d fs.DirEntry) {
+	folders := walkRoot(repoDir, func(fsys fs.FS, stored string, d fs.DirEntry) {
 		logical, encrypted := strings.CutSuffix(stored, ageSuffix)
 		if !inScope(logical) {
 			return
@@ -496,7 +510,8 @@ func (s *PersonalSyncer) scanRepoFiles(
 
 		content, readErr := fs.ReadFile(fsys, stored)
 		if readErr != nil {
-			logger.Warnf("failed to read %s/%s: %v", repoDir, stored, readErr)
+			logger.Warnf("failed to read %s/%s, leaving it untouched: %v", repoDir, stored, readErr)
+			unread.addReported(logical)
 			return
 		}
 		if encrypted {
@@ -509,7 +524,7 @@ func (s *PersonalSyncer) scanRepoFiles(
 					identityPath,
 					decErr,
 				)
-				unreadable[logical] = true
+				unread.addReported(logical)
 				return
 			}
 			content = plaintext
@@ -526,7 +541,15 @@ func (s *PersonalSyncer) scanRepoFiles(
 			executable: executable,
 		}
 	})
-	return files, unreadable
+	for folder, readErr := range folders {
+		logger.Warnf(
+			"failed to read %s, leaving the files in it untouched: %v",
+			filepath.Join(repoDir, folder),
+			readErr,
+		)
+		unread.addReported(folder)
+	}
+	return files, unread
 }
 
 // resolveConflicts decides every conflict across all tools before anything

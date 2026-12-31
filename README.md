@@ -118,7 +118,15 @@ A device's first sync has no record yet, so every file that differs is a conflic
 
 `push` sends only outgoing changes and `pull` applies only incoming ones; `sync` does both in a single pass, so each conflict is asked about once.
 
-Personal files in a linked folder (a symlink, or a junction on Windows) inside a tool's directory are left alone on that device: aisync neither reads them nor writes to them through the link, so they are never pushed, pulled, or deleted on either side, and a warning names the folder when the repo holds files for it. Replace the link with a real folder to sync them. The tool's directory itself may be a link, and files from external sources are still written to a linked folder.
+A personal file that aisync cannot read is never taken for a deleted one. It is left alone on that device, so it is not pushed, pulled, or deleted on either side, and a warning names it when the repo holds a copy. This applies to:
+
+- files in a linked folder (a symlink, or a junction on Windows) inside a tool's directory
+- a linked file, unless the link is relative and leads to a file inside the tool's directory
+- files aisync has no permission to read
+
+Replace the link with a real folder or file, or fix the permissions, to sync them. The tool's directory itself may be a link, and files from external sources are still written to a linked folder.
+
+It works the other way round too: when the copy in the sync repo cannot be read or decrypted, the local file is left alone. Conversations and memories follow the same rules.
 
 ### Syncing Conversations
 

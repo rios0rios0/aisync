@@ -444,6 +444,26 @@ func TestPersonalSyncer_Sync(t *testing.T) {
 		assert.Equal(t, 0, report.Pushed+report.Pulled+report.ConflictsSkipped)
 	})
 
+	t.Run("should not apply a plaintext copy lying beside a repo file it cannot decrypt", func(t *testing.T) {
+		t.Parallel()
+		// given
+		f := newSyncFixture(t)
+		f.base("settings.local.json", "mine")
+		f.writeLocal("settings.local.json", "mine")
+		f.writeRepo("settings.local.json", "left behind in plaintext")
+		f.writeRepo("settings.local.json.age", "encrypted for someone else")
+		f.encryption.DecryptErr = errors.New("no identity matched any of the recipients")
+
+		// when
+		report, err := f.sync(both)
+
+		// then
+		require.NoError(t, err)
+		local, _ := f.readLocal("settings.local.json")
+		assert.Equal(t, "mine", local)
+		assert.Equal(t, 0, report.Pushed+report.Pulled+report.ConflictsSkipped)
+	})
+
 	t.Run("should carry the executable bit to the repo and back", func(t *testing.T) {
 		t.Parallel()
 		// given
