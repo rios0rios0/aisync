@@ -89,6 +89,7 @@ type transcriptRun struct {
 	snapshot *entities.TranscriptSnapshot
 	base     map[string]string
 	local    map[string]transcriptLocal
+	unread   map[string]*unreadPaths // by tool
 	remote   map[string]entities.TranscriptFile
 	kinds    map[string]entities.TranscriptKind
 	expired  []string // keys that leave the snapshot and the base
@@ -182,8 +183,9 @@ func (s *TranscriptSyncer) syncOnce(
 
 // planTranscripts scans this device, drops expired logs on both sides, and
 // reconciles the rest against the base. Files of tools not synced on this
-// device, and files this device excludes, stay in the snapshot untouched, and
-// their base entries are kept for when that changes.
+// device, files this device excludes, and files that are here but could not be
+// read stay in the snapshot untouched, and their base entries are kept for
+// when that changes.
 func planTranscripts(
 	tools map[string]transcriptTool,
 	snapshot *entities.TranscriptSnapshot,
@@ -197,6 +199,7 @@ func planTranscripts(
 		snapshot: snapshot,
 		base:     maps.Clone(base),
 		local:    make(map[string]transcriptLocal),
+		unread:   make(map[string]*unreadPaths, len(tools)),
 		remote:   make(map[string]entities.TranscriptFile),
 		kinds:    make(map[string]entities.TranscriptKind),
 		resolved: make(map[string]bool),
@@ -211,7 +214,7 @@ func planTranscripts(
 	}
 	for key, file := range snapshot.Files {
 		tool, rel, synced := run.toolOf(key)
-		if !synced || run.excluded(tool, rel) {
+		if !synced || run.excluded(tool, rel) || run.unread[tool.name].skip(rel) {
 			continue
 		}
 		kind := tool.spec.Classify(rel)
@@ -228,7 +231,8 @@ func planTranscripts(
 
 	base = make(map[string]string)
 	for key, checksum := range run.base {
-		if tool, rel, synced := run.toolOf(key); synced && !run.excluded(tool, rel) {
+		tool, rel, synced := run.toolOf(key)
+		if synced && !run.excluded(tool, rel) && !run.unread[tool.name].holds(rel) {
 			base[key] = checksum
 		}
 	}
@@ -255,15 +259,19 @@ func (r *transcriptRun) excluded(tool transcriptTool, rel string) bool {
 }
 
 // scanTranscriptDir records every file of tool's spec on this device,
-// without reading contents yet.
+// without reading contents yet, and what it could not read.
 func scanTranscriptDir(tool transcriptTool, run *transcriptRun) {
-	walkRoot(tool.dir, func(fsys fs.FS, rel string, _ fs.DirEntry) {
+	unread := newUnreadPaths(tool.dir)
+	run.unread[tool.name] = unread
+
+	folders := walkRoot(tool.dir, func(fsys fs.FS, rel string, d fs.DirEntry) {
 		kind := tool.spec.Classify(rel)
 		if kind == entities.TranscriptKindNone || run.excluded(tool, rel) {
 			return
 		}
 		info, err := fs.Stat(fsys, rel)
 		if err != nil || !info.Mode().IsRegular() {
+			unread.add(rel, d.Type())
 			return
 		}
 		key := tool.name + "/" + rel
@@ -273,6 +281,9 @@ func scanTranscriptDir(tool transcriptTool, run *transcriptRun) {
 			modTime: info.ModTime(),
 		}
 	})
+	for folder := range folders {
+		unread.add(folder, fs.ModeDir)
+	}
 }
 
 // dropExpiredLogs removes logs whose newest copy, on either side, is older
@@ -310,13 +321,16 @@ func (r *transcriptRun) dropExpiredLogs(now time.Time) {
 }
 
 // loadLocalContents reads and checksums the local files that remain in the
-// merge; a file that cannot be read is left out of this run.
+// merge; a file that cannot be read is left out of this run on both sides.
 func (r *transcriptRun) loadLocalContents() {
 	for key, local := range r.local {
 		content, err := os.ReadFile(local.path)
 		if err != nil {
 			logger.Warnf("failed to read %s, skipping it this time: %v", local.path, err)
 			delete(r.local, key)
+			delete(r.remote, key)
+			tool, rel, _ := r.toolOf(key)
+			r.unread[tool.name].addReported(rel)
 			continue
 		}
 		local.content = content
