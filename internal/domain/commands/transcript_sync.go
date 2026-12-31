@@ -71,6 +71,7 @@ type transcriptTool struct {
 	dir    string // absolute path of the tool's transcript directory
 	spec   entities.TranscriptSpec
 	maxAge time.Duration
+	links  *linkedFolders // the linked folders below dir
 }
 
 // transcriptLocal is a conversation file found on this device. Its content
@@ -140,7 +141,13 @@ func transcriptTools(config *entities.Config) (map[string]transcriptTool, error)
 			logger.Debugf("no conversations for %s on this device (%s), skipping", name, dir)
 			continue
 		}
-		tools[name] = transcriptTool{name: name, dir: dir, spec: *tool.Transcripts, maxAge: maxAge}
+		tools[name] = transcriptTool{
+			name:   name,
+			dir:    dir,
+			spec:   *tool.Transcripts,
+			maxAge: maxAge,
+			links:  newLinkedFolders(dir),
+		}
 	}
 	return tools, nil
 }
@@ -182,8 +189,9 @@ func (s *TranscriptSyncer) syncOnce(
 
 // planTranscripts scans this device, drops expired logs on both sides, and
 // reconciles the rest against the base. Files of tools not synced on this
-// device, and files this device excludes, stay in the snapshot untouched, and
-// their base entries are kept for when that changes.
+// device, files this device excludes, and files in a folder that is a link
+// here stay in the snapshot untouched, and their base entries are kept for
+// when that changes.
 func planTranscripts(
 	tools map[string]transcriptTool,
 	snapshot *entities.TranscriptSnapshot,
@@ -211,7 +219,7 @@ func planTranscripts(
 	}
 	for key, file := range snapshot.Files {
 		tool, rel, synced := run.toolOf(key)
-		if !synced || run.excluded(tool, rel) {
+		if !synced || run.excluded(tool, rel) || tool.links.skip(rel) {
 			continue
 		}
 		kind := tool.spec.Classify(rel)
@@ -228,7 +236,7 @@ func planTranscripts(
 
 	base = make(map[string]string)
 	for key, checksum := range run.base {
-		if tool, rel, synced := run.toolOf(key); synced && !run.excluded(tool, rel) {
+		if tool, rel, synced := run.toolOf(key); synced && !run.excluded(tool, rel) && tool.links.holding(rel) == "" {
 			base[key] = checksum
 		}
 	}

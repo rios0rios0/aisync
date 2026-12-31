@@ -1,0 +1,3 @@
+kind: 'Fixed'
+body: 'fixed `pull` and `sync` silently replacing newer personal files, conversations and memories with older copies from the sync repo when the folder holding them is a link on this device, and `push` and `sync` deleting them from the repo, and so from every other device: personal files in a linked folder (a symlink, or a junction on Windows) are now left alone on both sides, with a warning when the repo holds files for it'
+time: '2026-12-31T20:53:09.205832327Z'

@@ -380,12 +380,17 @@ func (s *PersonalSyncer) planTool(
 		local:    scanLocalFiles(toolDir, inScope),
 		resolved: make(map[string]bool),
 	}
-	remote, unreadable := s.scanRepoFiles(plan.repoDir, inScope, identityPath)
+	// The local scan never returns a file in a linked folder, so the repo
+	// files and the base must leave those paths out as well.
+	links := newLinkedFolders(toolDir)
+	remote, unreadable := s.scanRepoFiles(plan.repoDir, func(rel string) bool {
+		return inScope(rel) && !links.skip(rel)
+	}, identityPath)
 	plan.remote = remote
 
 	base := make(map[string]string)
 	for rel, file := range manifest.Files {
-		if file.Source == "personal" && inScope(rel) {
+		if file.Source == "personal" && inScope(rel) && links.holding(rel) == "" {
 			base[rel] = file.Checksum
 		}
 	}
@@ -415,7 +420,9 @@ func (s *PersonalSyncer) loadManifest(toolDir, hostname string) *entities.Manife
 // walkRoot visits every regular file under dir through an [os.Root], so a
 // symlink can never lead the walk (or a read) outside dir, and a path swapped
 // for a symlink mid-walk cannot redirect it either. visit receives the
-// slash-separated path relative to dir.
+// slash-separated path relative to dir. A linked folder below dir is not
+// entered, wherever it leads; [linkedFolders] keeps its files from being taken
+// for absent.
 func walkRoot(dir string, visit func(fsys fs.FS, rel string, d fs.DirEntry)) {
 	root, err := os.OpenRoot(dir)
 	if err != nil {

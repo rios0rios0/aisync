@@ -118,6 +118,8 @@ A device's first sync has no record yet, so every file that differs is a conflic
 
 `push` sends only outgoing changes and `pull` applies only incoming ones; `sync` does both in a single pass, so each conflict is asked about once.
 
+Personal files in a linked folder (a symlink, or a junction on Windows) inside a tool's directory are left alone on that device: aisync neither reads them nor writes to them through the link, so they are never pushed, pulled, or deleted on either side, and a warning names the folder when the repo holds files for it. Replace the link with a real folder to sync them. The tool's directory itself may be a link, and files from external sources are still written to a linked folder.
+
 ### Syncing Conversations
 
 To resume conversations on another machine, add a `transcripts` block to the tool in `config.yaml`. For Claude Code, this syncs each conversation's main transcript and the project memories, but not subagent logs, tool outputs, todos, or shell snapshots:
